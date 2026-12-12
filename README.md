@@ -1,0 +1,125 @@
+# PortaCode
+
+纯前端 Coding Agent，使用原生 HTML、CSS 和 ES Modules，无需构建。核心负责启动、配置、插件生命周期、会话和 Agent 循环；界面、执行环境、模型协议和工具由插件注册。
+
+## 启动
+
+```sh
+python -m http.server 8080
+```
+
+打开 `http://localhost:8080`。用右上角「设置」选模型提供商、API 地址和模型名。模型及远程 MCP 服务要允许浏览器跨域调用。「配置与插件」和下列斜杠命令使用同一套加载器：
+
+**界面对比**：`base-ui` 提供独立可用的基础界面。`classic-ui` 和 `neolapis-ui` 是两个平级主题，只依赖 `base-ui`。在「配置与插件」开启 `neolapis-ui`，或输入 `/plugin load neolapis-ui`，即可切换到「✦ PortaCode / NeoLapis」。两者同时启用时优先显示 NeoLapis；关闭后回到仍启用的 Classic。也可以单独停用 Classic，或在配置里直接用 `neolapis-ui` 取代 `classic-ui`。
+
+```text
+/plugin list
+/plugin load local-files
+/plugin load owner/repo@release-tag
+/plugin unload local-files
+/new
+/sessions
+/config load https://example.com/preset/
+/config reset
+!await fs.writeFile('hello.txt', '你好'); console.log(await fs.readFile('hello.txt'))
+```
+
+- **默认 JavaScript 环境**：每次执行创建独立 Worker，支持顶层 `await`、`console.log`、`fs.readFile/writeFile/listFiles/deleteFile` 和 `env`。支持 `/workspace` 内的文本文件；可中断，单次执行限时 10 秒。`fetch(url)` 返回 `{ ok, status, text, truncated }`。
+- **网络读取**：模型可以直接调用 `web_fetch` 读取 HTTP(S) 文本，无需写 JS，默认需要确认。`web_fetch` 和沙盒 `fetch(url)` 共用工作区网络设置，都是不带凭据、不跟随重定向的 GET，遵守浏览器 CORS。白名单默认关闭；可在「设置 → 工作区网络」勾选并保存，或预设 `workspace.network.enabled: true`。启用后仅允许列出的来源，列表为空时全部禁止。
+- **Alpine**：在「配置与插件」中启用 `portabox` 并应用，或输入 `/plugin load portabox`。普通静态部署上再运行 `/coi` 并等待页面刷新，随后试 `!uname -a`。`server.py` 直接提供隔离头；反代可配置 `COOP: same-origin` 和 `COEP: credentialless`，并为 `plugins/js-sandbox/runner.html` 添加 `Cross-Origin-Resource-Policy: cross-origin`，以便隔离页面继续使用 JS 环境。默认 JS 环境不需要隔离。可用 `/coi off` 注销加头的 Service Worker。PortaBox 按需加载，无公网连接，Linux 命令受 Blink 的 fork、管道等能力限制。可用插件参数 `moduleUrl` 更换 PortaBox ESM 地址。
+- **共享工作区**：JS 与 Alpine 使用同一份持久化文本文件。每条 Alpine 命令使用独立的 Wasm 实例，启动后复制当前文件到 `/workspace`，返回结果前同步其中新增、修改和删除的普通文件。命令之间只通过持久化工作区保留文件，沙盒内的其他状态不会保留。
+- **沙盒终端（可选）**：在「配置与插件」启用 `terminal`，或输入 `/plugin load terminal`。点击顶部「终端」或输入 `/terminal` 打开；直接在终端提示符（Alpine 的 `$` 或 JS 的 `›`）后输入，无需 `!`。首次打开时加载 xterm.js，支持 ANSI 颜色、滚动回看和跟随窗口调整尺寸；CDN 不可用时仍可在纯文本终端的提示符后输入。Enter 执行、Shift+Enter 换行、↑/↓ 浏览历史、Ctrl+L 清屏，运行中可点「停止」或按 Ctrl+C。输出和历史留在当前终端实例，不进入聊天或模型上下文；这是逐条执行的终端面板，不提供交互式 TTY。
+
+如果 Alpine 启动时报 `webix@github…/blink-browser/+esm` 无法加载，请更新应用并刷新页面。新版会自动将旧的 jsDelivr PortaBox 入口切换到 `https://esm.sh/portabox@0.1.7?bundle`。如果你的网络无法访问 esm.sh，可通过 PortaBox 插件的 `moduleUrl` 选项指定可访问的 ESM 打包入口。
+- **本机目录**：加载 `local-files` 后，设置页会出现导入、导出和忘记目录按钮，也可用 `/import`、`/export`。支持 File System Access API 时按工作区记住目录句柄，权限由浏览器管理；其他浏览器可用目录选择和 JSON 下载。
+- **持久化**：工作区优先用 OPFS，聊天历史与工具卡片用 IndexedDB。`default` 工作区沿用旧版文件和聊天数据；不同工作区 ID 的文件和历史分开保存。
+- **会话**：用「＋ 新会话」或 `/new` 开始一段新对话，旧会话会保留。用「会话」或 `/sessions` 切换、重命名或删除；刷新后会回到当前会话。`/clear` 只清空当前会话。同一工作区的会话共享文件，但各自有独立的模型上下文。
+- **工具调用上限**：在设置中可调整每条用户消息最多处理多少次工具调用（同一批内逐个计数，拒绝也计数）。默认 `0` 表示应用不限次数；也可在配置中设 `settings.maxToolCalls`。使用停止按钮可随时中止生成。
+
+如果 `run_js` 报执行器启动超时，检查 `plugins/js-sandbox/runner.html` 和 `runner.js` 是否随站点部署。自定义 CSP 需允许父页面嵌入同源执行器；执行器自身的策略允许 Blob Worker 和 JS 求值。若父页面使用 COEP，`runner.html` 也需要对应的 COEP（`server.py` 和 `/coi` 会自动加头）。
+
+## 配置和来源
+
+[`catalog.json`](catalog.json) 统一索引内置配置和插件。两者均可从索引 ID、清单 URL、目录 URL 或 GitHub 仓库 `owner/repo[@ref]` 装载。目录 URL 以 `/` 结尾，仓库和目录下查找相应的 `plugin.json` 或 `config.json`。未指定仓库 ref 时使用 `HEAD`。配置里的相对路径以配置 URL 为基准，插件资产以插件清单 URL 为基准。
+
+GitHub 文件镜像可在 GUI 填 `https://mirror.example/{url}`，其中 `{url}` 是原始文件 URL。镜像需支持浏览器 CORS。GitHub Raw 的 `text/plain` 可加载单文件入口；带相对 import 或独立 CSS 的插件应选保留相对路径、返回正确资源 MIME 类型的镜像或静态托管。插件 JavaScript 与页面共享权限，能力声明会在加载前显示给用户。建议固定仓库 commit。
+
+### 团队自建 Git 服务
+
+在「配置与插件 → 高级设置」保存一个 Git 源别名（例如 `team`）和 **Raw 文件地址模板**，将域名换成团队 Git 服务的地址：
+
+| 服务 | 模板示例 |
+| --- | --- |
+| GitLab | `https://git.example/{repo}/-/raw/{ref}/{file}` |
+| Gitea / Forgejo（分支） | `https://git.example/{repo}/raw/branch/{ref}/{file}` |
+
+`{repo}` 支持 `group/subgroup/repo`，`{ref}` 是分支、标签或提交（取决于模板对应的服务路由），`{file}` 由应用填为 `plugin.json` 或 `config.json`。清单放在仓库根目录。推荐明确写出 ref，以免服务的 Raw 路由不接受默认的 `HEAD`。
+
+```text
+/plugin load team:tools/my-plugin@main
+/config load team:tools/portacode-config@main
+```
+
+面板的来源字段也接受同样的写法，Git 源设置保存在当前浏览器。Raw 文件必须能在不带登录凭据时读取，跨域时还需允许应用来源通过 CORS。如果仓库要求登录，可以在团队内网发布供应用读取的静态副本。同样适用上述 JavaScript MIME 要求。
+
+### 配置示例
+
+```json
+{
+  "apiVersion": 1,
+  "plugins": ["classic-ui", "js-sandbox", "workspace-tools", "web-fetch", "provider-openai", { "source": "./my-plugin/plugin.json", "options": { "label": "工具面板" } }],
+  "runtime": "js-sandbox",
+  "workspace": { "id": "demo", "env": { "MODE": "development" }, "network": { "enabled": true, "origins": ["https://example.com"] } },
+  "providers": [{ "id": "ollama", "label": "Ollama", "provider": "openai", "baseUrl": "http://localhost:11434/v1", "model": "qwen3" }],
+  "settings": { "theme": "light" },
+  "layout": {
+    "template": "./layout.html",
+    "view": "base",
+    "styles": ["./custom.css"],
+    "inserts": [{ "template": "./banner.html", "selector": "#composer-form", "position": "before" }]
+  }
+}
+```
+
+本地设置覆盖配置的 `settings`，配置再覆盖应用默认值。`providers` 是设置页可选的提供商预设，密钥仍在本地输入。`layout` 可省略以使用界面插件提供的默认布局。沿用基础交互时可从 [`template.html`](plugins/base-ui/template.html) 开始，保留所需元素 ID（至少 `transcript`、`composer-form` 和 `prompt-input`）。旧的 `layout.view: "classic"` 仍可用，直接引用旧模板路径的配置请改为 `plugins/base-ui/template.html`。省略 `layout.view` 时可由插件自行挂载行为。
+
+新配置准备失败时保留当前配置。`/plugin load` 和 `/plugin unload` 修改当前配置下的启用列表；切换配置时用新配置的插件列表。
+
+可在 `layout.styles` 或插件 CSS 中用 `#porta-manager` 定制「配置与插件」按钮。模板加入 `<span data-slot="manager" data-button-class="my-button"></span>` 可指定按钮位置和样式类；不指定位置时，按钮使用页面边缘的默认位置。
+
+「配置与插件」面板列出内置和已添加的外部插件。开关、新增插件和执行环境选择先暂存，点击「应用并关闭」、关闭按钮或按 Esc 后统一生效。「放弃修改」会丢弃草稿；应用失败时保留当前环境和草稿。停用项仍可从列表重新开启。`/plugin load` 和 `/plugin unload` 会立即应用。
+
+新启用的运行时默认成为当前执行环境。两个运行时均已启用时，可以通过面板的「执行环境」下拉框切换，选择会在刷新后恢复。面板可通过 `#porta-dialog`、`.porta-plugin-row`、`.porta-plugin-switch` 或 `--manager-bg`、`--manager-text`、`--manager-accent` 等 CSS 变量覆盖样式。镜像与恢复默认配置位于「高级设置」。
+
+## 写插件
+
+详见 [插件开发指南](docs/plugins.md)，包括公开方法、声明依赖、生命周期和双插件示例。项目结构及协作约定见 [Agent.md](Agent.md)。
+
+发布浏览器可访问的 `plugin.json` 和原生 JavaScript 模块：
+
+```json
+{ "id": "hello", "version": "1.0.0", "apiVersion": 1, "entry": "./index.js", "dependencies": [], "capabilities": ["ui"] }
+```
+
+```js
+export async function activate(api) {
+  api.registerCommand('/hello', '示例命令', () => '你好，PortaCode');
+  await api.addTemplate({
+    selector: '#composer-form', position: 'before',
+    html: '<button type="button" id="hello-button">你好</button>',
+  });
+  api.afterMount((root) => {
+    root.querySelector('#hello-button')?.addEventListener('click', () => {
+      api.notify('note', '来自插件的问候');
+    }, { signal: api.signal });
+  });
+}
+```
+
+- 模板用 `html` 或 `path`，以 `selector` 或 `slot`（如 `header`、`composer`、`settings`）定位，可选 `append`、`prepend`、`before`、`after`。样式用 `await api.addStyle(path)` 加载。
+- 注册点包括 `registerCommand`、`registerTool` / `registerToolSource`、`registerProvider`、`registerRuntime`、`registerService` 和 `registerView`。参考 [`plugins/`](plugins/) 的内置实现。
+- 用 `api.on` 订阅 `mounted`、`settings`、`turn:start`、`message`、`tool:result`、`turn:end` 等事件。切换配置时宿主会销毁旧插件实例并中止 `api.signal`；额外资源用 `api.cleanup(fn)` 或返回清理函数。注册逻辑放在 `activate` 中。
+
+## 验证
+
+`python tests/browser_smoke.py` 使用 Playwright 和 Edge 跑端到端验证，模型和 GitHub 镜像使用本地响应。可用 `PORTACODE_BROWSER_CHANNEL` 切换浏览器通道（空字符串使用 Playwright Chromium）。设置 `PORTACODE_TEST_ALPINE=1` 还会验证真实 PortaBox/CDN 启动和 COI 路径；设置 `PORTACODE_TEST_XTERM=1` 使用真实 xterm.js CDN，默认检查纯文本降级。

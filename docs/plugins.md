@@ -1,0 +1,229 @@
+# PortaCode 插件开发指南 · API v1
+
+插件是一个 JSON 清单加一个浏览器可加载的 ES 模块。宿主调用模块导出的 `activate(api)`。插件可以通过 `api.registerService(name, object)` **公开方法给其他插件**，通过 `api.registerTool(tool)` **公开工具给模型**。两者独立，注册服务不会自动把方法加入模型工具列表。
+
+## 1. 从两个相互协作的插件开始
+
+在项目根目录临时创建以下结构，不需要改内置索引：
+
+```text
+examples/
+  greeting/
+    plugin.json
+    index.js
+  welcome/
+    plugin.json
+    index.js
+```
+
+**提供方** `examples/greeting/plugin.json`：
+
+```json
+{
+  "id": "greeting",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "./index.js"
+}
+```
+
+`examples/greeting/index.js`：
+
+```js
+export function activate(api) {
+  const prefix = api.options.prefix ?? '你好';
+  api.registerService('greeting/v1', {
+    greet(name) { return `${prefix}，${name}！`; },
+  });
+}
+```
+
+**调用方** `examples/welcome/plugin.json`：
+
+```json
+{
+  "id": "welcome",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "./index.js",
+  "dependencies": ["../greeting/plugin.json"],
+  "capabilities": ["commands", "ui"]
+}
+```
+
+`examples/welcome/index.js`：
+
+```js
+export async function activate(api) {
+  const greeting = api.service('greeting/v1');
+  if (typeof greeting?.greet !== 'function') {
+    throw new Error('welcome 需要 greeting/v1.greet(name)');
+  }
+  api.registerCommand('/hello', '向指定的人问好', (args) =>
+    greeting.greet(args.join(' ') || 'PortaCode'));
+
+  await api.addTemplate({
+    slot: 'composer',
+    html: '<button type="button" data-welcome-button>打招呼</button>',
+  });
+  api.afterMount((root) => {
+    root.querySelector('[data-welcome-button]')?.addEventListener('click', () => {
+      api.notify('note', greeting.greet('PortaCode'));
+    }, { signal: api.signal });
+  });
+}
+```
+
+在根目录启动 `python -m http.server 8080`，打开 `http://localhost:8080`，使用默认配置依次输入：
+
+```text
+/plugin load http://localhost:8080/examples/welcome/
+/plugin list
+/hello 小明
+```
+
+只加载 `welcome` 即可。宿主先激活 `greeting`，再激活 `welcome`。确认加载两个本地示例后，列表中应有这两个 ID，命令返回「你好，小明！」。尝试先停用 `greeting` 会失败；先停用 `welcome` 即可解除依赖。只作为依赖引入的插件在没有引用后不再加载。
+
+项目里的真实例子：[`mcp`](../plugins/mcp/index.js) 公开 `connect`，[`base-ui`](../plugins/base-ui/index.js) 用 `api.service('mcp')` 查找它。MCP 是可选的，未启用时界面会隐藏对应设置。
+
+### 基于 base-ui 写主题
+
+清单声明 `"dependencies": ["base-ui"]`。`base-ui` 提供模板、基础 CSS、聊天交互和 `base-ui/v1` 服务。主题可以在 `activate` 时注册外观，只有选中的主题才会执行 `apply(root)`。优先级高者生效，同级后注册者生效。Classic 的优先级是 `-1`，NeoLapis 使用默认值 `0`。
+
+```js
+export function activate(api) {
+  api.service('base-ui/v1').registerSkin({
+    async apply(root) {
+      await api.addStyle('./styles.css');
+      const brand = root.querySelector('.brand-name');
+      if (brand) brand.textContent = '我的工作区';
+    },
+  });
+}
+```
+
+## 2. 清单和来源
+
+| 字段 | 必填 | 约定 |
+| --- | --- | --- |
+| `id` | 是 | 小写字母开头，后续只用小写字母、数字和 `-`，例如 `my-panel` |
+| `version` | 是 | 字符串，建议用语义化版本，例如 `1.2.0` |
+| `apiVersion` | 是 | 数字 `1`，表示宿主 API 版本 |
+| `entry` | 是 | ESM 入口 URL，例如 `./index.js`，须命名导出 `activate` |
+| `dependencies` | 否 | 必需插件的**来源字符串数组**，不是服务名数组 |
+| `capabilities` | 否 | 能力说明字符串数组，供加载确认时展示，不是权限隔离机制 |
+
+来源解析规则与 `/plugin load` 共用：
+
+- 内置别名：`mcp`、`classic-ui` 等，来自 [`catalog.json`](../catalog.json)。外部插件的 `id` 不会自动变成索引别名。
+- URL：`https://example.com/addons/a/plugin.json`，或以 `/` 结尾的目录 URL。加载插件时目录补 `plugin.json`，加载配置时补 `config.json`。
+- 相对路径：用 `./` 或 `../` 开头。`dependencies`、`entry`、`api.asset()` 和 `api.read()` 以当前插件清单为基准；配置里的 `plugins[].source` 以配置清单为基准。ESM 中的相对 `import` 由浏览器相对模块本身解析。
+- GitHub：`owner/repo` 默认读 `HEAD`，`owner/repo@ref` 可固定分支、标签或 commit。仓库根目录放清单。镜像在「配置与插件 → 高级设置」配置，例如 `https://mirror.example/{url}`。GitHub Raw 返回 `text/plain` 时请选择单文件入口，带相对导入的模块需使用保留路径且 MIME 正确的静态服务或镜像。
+- 团队 Git：在同一面板保存 Git 源别名和 Raw 路径模板，例如 `team` → `https://git.example/{repo}/-/raw/{ref}/{file}`，然后使用 `team:group/repo@main`。命令、面板、配置的 `plugins` 和清单的 `dependencies` 都可引用已保存的别名，配置和插件中的相对资源仍基于各自的清单 URL。跨域源需要允许 CORS；Raw 服务返回 `text/plain` 的 JavaScript 入口需为单文件打包。详见 [团队自建 Git 服务](../README.md#团队自建-git-服务)。
+
+**依赖处理**：宿主递归解析依赖，按依赖优先的顺序逐个 `await activate()`。相同清单 URL 只激活一次；循环引用、不同来源占用同一已启用 ID、停用仍被依赖的插件都会导致本次切换失败。当前不解析版本范围，不支持 `dependencies: { "foo": "^1" }`。需要固定插件版本时固定来源；需要演进服务接口时可用 `greeting/v1`、`greeting/v2` 这样的服务名分别注册。
+
+**可选依赖**：不写进 `dependencies`。在 `afterMount` 或实际使用时查询 `api.service(name)`，未注册时返回 `undefined`。服务实例属于本轮激活，不要把它缓存在模块全局变量中。
+
+## 3. 配置与生命周期
+
+为依赖单独传参数时，将它也显式列入配置，确保两处引用解析到相同的清单 URL。下面是放在项目根目录的配置示例：
+
+```json
+{
+  "apiVersion": 1,
+  "plugins": [
+    "classic-ui", "js-sandbox", "workspace-tools", "provider-openai",
+    { "source": "./examples/greeting/plugin.json", "options": { "prefix": "欢迎" } },
+    "./examples/welcome/plugin.json"
+  ],
+  "runtime": "js-sandbox"
+}
+```
+
+切换配置或应用插件面板中的整批修改时，宿主会重新准备一套插件实例：
+
+1. 宿主读取配置与清单，解析依赖、检查冲突，并对未信任的外部入口请求确认。
+2. 初始化工作区，按顺序调用 `activate(api)`。此时 `api.root` 可能为空，注册服务、命令、模板和样式即可。
+3. 选定当前运行时，再创建布局、插入配置和插件模板、调用选定视图的挂载函数，最后依次执行 `api.afterMount(fn)`。此时能查询模板元素，但根节点尚未接入可见页面。
+4. 准备成功后，旧实例的 `api.signal` 被中止，清理函数按逆序调用。新页面接入 DOM、启用样式，再发出 `mounted`。需要测量尺寸或启动外部连接时用 `api.on('mounted', ...)`。
+5. 准备阶段失败会清理新实例并保留当前界面。宿主无法撤销插件已写入的外部数据。把副作用放在合适的生命周期内。
+
+`activate` 可返回清理函数，或通过 `api.cleanup(fn)` 注册多个清理函数。清理过程不等待异步函数。注册接口返回对应的注销函数，注册表内同名注册会抛错。ESM 模块可能由浏览器缓存，每轮实例状态放在 `activate` 闭包内。
+
+## 4. API 速查
+
+### 界面和资源
+
+| 接口 | 作用 |
+| --- | --- |
+| `api.id`、`api.options`、`api.config` | 当前插件 ID、配置给予的参数、解析后的配置 |
+| `api.asset(path)`、`await api.read(path, type)` | 解析资产地址；通过宿主读取资源，`type` 默认 `text`，JSON 用 `json` |
+| `await api.addStyle(path)` | 加载 CSS，成功切换后生效，卸载自动移除 |
+| `await api.addTemplate(spec)` | 在 `activate` 时登记模板，返回移除已插入节点的函数 |
+| `api.root`、`api.afterMount(fn)` | 当前布局根元素；模板和视图准备好后调用 `fn(root)` |
+| `api.defaultLayout(path, view)` | 注册默认布局与视图 ID，先注册者生效，配置 `layout` 优先 |
+| `api.registerView(id, mount)` | 注册 `mount(context)`。`context` 是共享接口，不含插件私有的 `options`、`signal` 和注册方法；需要时从 `activate` 闭包获取 |
+| `api.manager.open()` | 打开宿主的配置与插件面板 |
+
+模板用 `html` 或 `path`，定位用 `slot` 或 `selector`。经典界面有 `header`、`composer` 和 `settings` 等插槽；`manager` 用于宿主管理按钮。位置支持 `prepend`、`append`（默认）、`before`、`after`。选择器相对当前布局根节点，找不到插件挂载目标时跳过插入。模板会过滤脚本和内联事件，交互在 JS 内绑定。CSS 作用于整个页面，建议用插件独有的类名限定范围。
+
+```js
+await api.addTemplate({ path: './panel.html', selector: '#composer-form', position: 'before' });
+await api.addStyle('./panel.css');
+```
+
+### 命令、服务与事件
+
+- `api.registerCommand('/name', '说明', async (args) => '返回文本')`：经典界面按空白拆分参数，命令需以 `/` 加小写字母开头。`/config` 和 `/plugin` 保留；避免与界面已有的 `/help`、`/new`、`/sessions`、`/clear`、`/settings`、`/theme` 冲突。`api.commands()` 返回插件命令条目迭代器。
+- `api.registerService(name, service)` / `api.service(name)`：同一运行实例内共享 JS 对象，可以公开同步或异步方法。服务名与插件 ID 独立，不自动校验方法签名。
+- `api.notify(name, detail)` / `api.on(name, handler)`：发布与订阅，处理函数直接收到 `detail`。宿主不等待异步监听器。自定义事件建议加插件前缀。
+
+| 事件 | 数据 |
+| --- | --- |
+| `mounted` | 页面已接入 DOM |
+| `settings` | 更新后的有效设置 |
+| `sessions:changed` | 会话列表、标题或当前会话发生变化，可重新查询 `api.agent.sessions()` |
+| `turn:start` / `turn:end` | 开始时 `{ text }`，结束时无参数 |
+| `message` | 模型回复记录，可能含 `tool_calls` |
+| `tool:result` | `{ name, result, status }` |
+| `note` | 经典界面显示的提示字符串 |
+
+### 模型工具
+
+```js
+api.registerTool({
+  schema: {
+    type: 'function',
+    function: {
+      name: 'workspace_count',
+      description: 'Count files in the workspace.',
+      parameters: { type: 'object', properties: {} },
+    },
+  },
+  approval: false,
+  summary: () => '统计工作区文件',
+  async run(args, { signal }) {
+    signal.throwIfAborted();
+    const runtime = api.runtime();
+    if (!runtime) throw new Error('未启用执行环境');
+    return { count: (await runtime.listFiles()).length };
+  },
+});
+```
+
+`schema.function.name` 是模型看到的名称。`run` 可返回字符串或可 JSON 序列化的值；失败时抛异常。写文件、执行代码、联网等有副作用的工具应设 `approval: true` 并向异步操作传递 `signal`。`api.registerToolSource(name, () => tools)` 注册同步返回工具数组的动态来源，适用于 MCP。不要在每轮模型请求时重复注册工具。
+
+### 提供商、执行环境和会话
+
+- `api.registerProvider(id, adapter)`：适配器提供 `label`、`streamChat({ settings, messages, signal, tools, systemPrompt, onThinking, onDelta })`，可选 `fetchModels({ baseUrl, apiKey })`。流式回调参数为 `(增量, 累积内容)`，最终返回 `{ content, thinking, tool_calls }`。参考 [模型传输层](../plugins/model-client.js)。通过 `api.provider(id)`、`api.providers()` 查询。
+- `api.registerRuntime(id, runtime)` 注册执行环境；`api.runtime(id)` 按 ID 查询，`api.runtimes()` 返回 `[id, runtime]` 条目迭代器。`api.runtime()` 获取当前环境，依赖最终选择的插件应在 `afterMount` 或之后调用。面板显式选择优先；否则宿主优先选用最后启用的运行时，再回退到保存的选择、配置默认值或第一个可用环境。
+- 内置运行时提供 `label`、`language`、`example`、`instructions`、`run(code, { signal })` 和共享文件接口 `readFile(path)`、`writeFile(path, content)`、`listFiles(dir)`、`deleteFile(path)`、`sync()`。文件接口直接访问持久化文本工作区，调用时无需启动 Wasm。PortaBox 在命令前复制工作区，在返回结果前同步普通文件的变化；如果发现同一个文件在此期间被其他操作改动，会报告冲突。
+- `run` 返回 `{ stdout, stderr, exitCode }`。`workspace-tools` 按 `language === 'shell'` 选择 `bash`，其他情况使用 `run_js`。其他语言应配套注册对应工具。
+- `api.store`：工作区底层持久化存储，提供 `readFile`、`writeFile`、`deleteFile`、`listAllFiles`、`exportAllEntries`。
+- `api.agent`：`sessions()`、`history()` 查询会话；`newSession()`、`selectSession(id)`、`renameSession(id, name)`、`deleteSession(id)`、`clear()` 管理会话；`submit(text, view)`、`stop()` 控制生成。基础界面的插件命令已在 `agent.task()` 中执行，不能再嵌套调用会获取任务锁的操作；会话切换可由独立按钮触发。自定义视图可参考 [基础界面](../plugins/base-ui/index.js) 的 `agent.submit` 调用。
+- `api.settings()` 读取有效设置，`api.updateSettings(patch)` 浅合并并保存本地覆盖，`api.resetSettings()` 清除本地覆盖。插件自己的选项优先放在 `api.options`。不要将完整设置对象写入日志或工具返回值。
+
+## 5. 发布前自测
+
+先在本地通过清单地址加载，验证命令、服务和 UI；停用后确认命令和监听器消失，刷新再启用，检查没有重复注册。依赖插件还应验证缺失依赖、循环依赖与停用顺序。正式加入内置目录时更新 `catalog.json`；要默认启用再改 `configs/*.json`。宿主实现见 [`js/core/host.js`](../js/core/host.js)，来源解析见 [`js/core/sources.js`](../js/core/sources.js)。

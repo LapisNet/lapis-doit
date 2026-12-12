@@ -1,0 +1,20 @@
+<dialog class="sandbox-terminal" aria-labelledby="sandbox-terminal-title">
+  <header>
+    <div><h2 id="sandbox-terminal-title">沙盒终端</h2><p><span data-terminal-runtime></span> · <span data-terminal-renderer>正在加载 xterm.js…</span></p></div>
+    <button type="button" data-terminal-close>关闭</button>
+  </header>
+  <div class="sandbox-terminal-log" data-terminal-log>
+    <div data-terminal-output role="log" aria-label="沙盒输出"></div>
+    <div class="sandbox-terminal-input" data-terminal-line hidden><span data-terminal-prompt aria-hidden="true"></span>
+      <span data-terminal-input role="textbox" aria-label="沙盒命令" aria-multiline="true" spellcheck="false" contenteditable="plaintext-only"></span>
+    </div>
+  </div>
+  <div class="sandbox-terminal-screen" data-terminal-screen hidden></div>
+    <div class="sandbox-terminal-actions">
+      <span>Enter 执行 · Shift+Enter 换行 · ↑↓ 历史</span>
+      <button type="button" data-terminal-example>填入示例</button>
+      <button type="button" data-terminal-clear>清屏</button>
+      <button type="button" data-terminal-stop hidden>停止</button>
+      <button type="button" data-terminal-run>执行</button>
+    </div>
+</dialog>

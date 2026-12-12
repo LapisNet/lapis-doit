@@ -1,0 +1,18 @@
+{
+  "defaultConfig": "default",
+  "configs": { "default": "./configs/default.json", "alpine": "./configs/alpine.json" },
+  "plugins": {
+    "base-ui": "./plugins/base-ui/plugin.json",
+    "classic-ui": "./plugins/classic-ui/plugin.json",
+    "neolapis-ui": "./plugins/neolapis-ui/plugin.json",
+    "js-sandbox": "./plugins/js-sandbox/plugin.json",
+    "portabox": "./plugins/portabox/plugin.json",
+    "workspace-tools": "./plugins/workspace-tools/plugin.json",
+    "terminal": "./plugins/terminal/plugin.json",
+    "web-fetch": "./plugins/web-fetch/plugin.json",
+    "local-files": "./plugins/local-files/plugin.json",
+    "provider-openai": "./plugins/provider-openai/plugin.json",
+    "provider-anthropic": "./plugins/provider-anthropic/plugin.json",
+    "mcp": "./plugins/mcp/plugin.json"
+  }
+}

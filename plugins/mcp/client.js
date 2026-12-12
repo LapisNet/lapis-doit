@@ -1,0 +1,99 @@
+/**
+ * js/mcp.js — Pure Native Fetch Client for Streamable HTTP MCP Servers
+ * Implements JSON-RPC 2.0 initialize, tools/list, and tools/call directly from the browser.
+ * Note: Target MCP server must support Streamable HTTP + CORS.
+ */
+
+export class NativeMCPClient {
+  constructor() {
+    this.url = '';
+    this.token = '';
+    this.sessionId = null;
+    this.tools = [];
+    this.nextId = 1;
+  }
+
+  configure(url, token = '') {
+    this.url = (url || '').trim();
+    this.token = (token || '').trim();
+    this.sessionId = null;
+    this.tools = [];
+  }
+
+  async _rpc(method, params = {}, signal) {
+    if (!this.url) throw new Error('MCP URL 未配置');
+
+    const headers = {
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+    };
+    if (this.token) {
+      headers['Authorization'] = this.token.startsWith('Bearer ')
+        ? this.token
+        : `Bearer ${this.token}`;
+    }
+    if (this.sessionId) {
+      headers['Mcp-Session-Id'] = this.sessionId;
+    }
+
+    const res = await fetch(this.url, {
+      method: 'POST',
+      signal,
+      headers,
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: this.nextId++,
+        method,
+        params,
+      }),
+    });
+
+    const sid = res.headers.get('Mcp-Session-Id');
+    if (sid) this.sessionId = sid;
+
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new Error(`MCP HTTP ${res.status}: ${text.slice(0, 200)}`);
+    }
+
+    const contentType = res.headers.get('content-type') || '';
+    if (contentType.includes('text/event-stream')) {
+      const text = await res.text();
+      const dataLines = text
+        .split(/\r?\n/)
+        .filter((l) => l.startsWith('data:'))
+        .map((l) => l.slice(5).trim())
+        .filter(Boolean);
+      const last = dataLines[dataLines.length - 1];
+      const parsed = JSON.parse(last);
+      if (parsed.error) throw new Error(parsed.error.message || 'MCP RPC error');
+      return parsed.result;
+    }
+
+    const json = await res.json();
+    if (json.error) throw new Error(json.error.message || 'MCP RPC error');
+    return json.result;
+  }
+
+  async connect() {
+    if (!this.url) return [];
+    await this._rpc('initialize', {
+      protocolVersion: '2025-03-26',
+      capabilities: {},
+      clientInfo: { name: 'PortaCode', version: '0.1.0' },
+    });
+    const list = await this._rpc('tools/list', {});
+    this.tools = Array.isArray(list?.tools) ? list.tools : [];
+    return this.tools;
+  }
+
+  async callTool(name, args = {}, signal) {
+    const result = await this._rpc('tools/call', { name, arguments: args }, signal);
+    if (Array.isArray(result?.content)) {
+      return result.content
+        .map((c) => (c.type === 'text' ? c.text : JSON.stringify(c)))
+        .join('\n');
+    }
+    return JSON.stringify(result, null, 2);
+  }
+}

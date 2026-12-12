@@ -1,0 +1,6 @@
+{
+  "apiVersion": 1,
+  "plugins": ["base-ui", "classic-ui", "portabox", "workspace-tools", "web-fetch", "provider-openai", "provider-anthropic", "mcp"],
+  "runtime": "portabox",
+  "workspace": { "id": "default", "env": {}, "network": { "origins": [] } }
+}

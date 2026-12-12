@@ -1,0 +1,12 @@
+{
+  "apiVersion": 1,
+  "plugins": ["base-ui", "classic-ui", "js-sandbox", "workspace-tools", "web-fetch", "provider-openai", "provider-anthropic", "mcp"],
+  "runtime": "js-sandbox",
+  "workspace": { "id": "default", "env": {}, "network": { "origins": [] } },
+  "providers": [
+    { "id": "deepseek", "label": "DeepSeek", "provider": "openai", "baseUrl": "https://api.deepseek.com/v1", "model": "deepseek-chat" },
+    { "id": "openai", "label": "OpenAI", "provider": "openai", "baseUrl": "https://api.openai.com/v1" },
+    { "id": "anthropic", "label": "Anthropic", "provider": "anthropic", "baseUrl": "https://api.anthropic.com/v1" },
+    { "id": "ollama", "label": "Ollama", "provider": "openai", "baseUrl": "http://localhost:11434/v1" }
+  ]
+}

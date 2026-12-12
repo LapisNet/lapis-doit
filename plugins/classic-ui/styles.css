@@ -1,0 +1,48 @@
+:root[data-theme] {
+  --font-serif: Georgia, 'Times New Roman', 'Songti SC', 'Noto Serif SC', serif;
+}
+:root[data-theme="dark"] {
+  --bg: #21201e;
+  --bg-elevated: #282724;
+  --bg-card: #2d2c29;
+  --bg-user-bubble: #34322e;
+  --bg-panel: #32302c;
+  --bg-input: #2c2b28;
+  --bg-code: #181715;
+  --text: #eceae4;
+  --text-dim: #a5a196;
+  --text-muted: #78746b;
+  --accent: #d97757;
+  --accent-hover: #e38363;
+  --accent-soft: rgba(217, 119, 87, 0.15);
+}
+:root[data-theme="light"] {
+  --bg: #faf9f5;
+  --bg-elevated: #f5f3ec;
+  --bg-card: #ffffff;
+  --bg-user-bubble: #f0eee6;
+  --bg-panel: #efece3;
+  --bg-input: #ffffff;
+  --bg-code: #f3f1ea;
+  --text: #1f1e1b;
+  --text-dim: #5f5b52;
+  --text-muted: #8c867a;
+  --accent: #c96442;
+  --accent-hover: #b85636;
+  --accent-soft: rgba(201, 100, 66, 0.12);
+}
+.brand-mark { display: inline-flex; }
+.hero-logo-wrap {
+  width: 56px;
+  height: 56px;
+  border-radius: 18px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+}
+.agent-spinner::before {
+  content: '';
+  width: 18px;
+  height: 18px;
+  background: url('./monogram.svg') center / contain no-repeat;
+}

@@ -1,0 +1,60 @@
+.sandbox-terminal {
+  width: min(760px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  border: 1px solid #425266;
+  border-radius: 14px;
+  background: #151d28;
+  color: #e1e8f3;
+  color-scheme: dark;
+  box-shadow: 0 18px 70px #0008;
+  box-sizing: border-box;
+}
+.sandbox-terminal[open] { display: flex; flex-direction: column; }
+.sandbox-terminal::backdrop { background: #09111b99; }
+.sandbox-terminal header, .sandbox-terminal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sandbox-terminal header, .sandbox-terminal-actions { padding: 12px; }
+.sandbox-terminal h2, .sandbox-terminal p { margin: 0; }
+.sandbox-terminal h2 { font-size: 1rem; }
+.sandbox-terminal p, .sandbox-terminal-actions span { color: #b2c2d5; font-size: .78rem; }
+.sandbox-terminal-log, .sandbox-terminal-input { font: .9rem/1.5 ui-monospace, Consolas, monospace; }
+.sandbox-terminal-log, .sandbox-terminal-screen {
+  background: #0b111a;
+  height: min(50dvh, 380px);
+  min-height: 3rem;
+  overflow: auto;
+  padding: 12px;
+  overscroll-behavior: contain;
+}
+.sandbox-terminal-screen { overflow: hidden; box-sizing: border-box; }
+.sandbox-terminal-screen .xterm { height: 100%; }
+.sandbox-terminal-log pre { font: inherit; margin: 0 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sandbox-terminal-command, .sandbox-terminal-input span { color: #8ce1b4; }
+.sandbox-terminal-meta { color: #b2c2d5; }
+.sandbox-terminal-error { color: #ffaca8; }
+.sandbox-terminal-input:not([hidden]) { display: flex; align-items: flex-start; gap: 8px; }
+.sandbox-terminal-input > [data-terminal-input] {
+  flex: 1;
+  min-width: 0;
+  color: #e1e8f3;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  outline: none;
+}
+.sandbox-terminal-actions { flex-wrap: wrap; justify-content: flex-end; }
+.sandbox-terminal-actions span { margin-right: auto; }
+.sandbox-terminal button {
+  border: 1px solid #425266;
+  border-radius: 6px;
+  padding: 4px 9px;
+  background: #273548;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.sandbox-terminal button:disabled { opacity: .55; cursor: default; }

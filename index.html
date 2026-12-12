@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PortaCode</title>
+  <link rel="stylesheet" href="./manager.css">
+  <style>
+    :where(body > #porta-manager) { position:fixed; bottom:.75rem; left:.75rem; z-index:9999; }
+    @media (max-width: 700px) { :where(body > #porta-manager) { left:auto; right:.75rem; bottom:auto; top:.75rem; } }
+  </style>
+</head>
+<body>
+  <div id="porta-view"><p>正在启动 PortaCode…</p></div>
+  <button type="button" id="porta-manager">配置与插件</button>
+  <dialog id="porta-dialog" aria-labelledby="porta-title">
+    <header class="porta-panel-header">
+      <div><h2 id="porta-title">配置与插件</h2><p id="porta-summary">正在读取配置…</p></div>
+      <button type="button" id="porta-close" class="porta-panel-close" aria-label="关闭">✕</button>
+    </header>
+    <div class="porta-panel-body">
+      <section aria-labelledby="porta-config-heading">
+        <h3 id="porta-config-heading">配置</h3>
+        <form id="porta-config" class="porta-panel-form"><label>配置来源 <input name="source" list="porta-configs" placeholder="配置 ID、URL 或 team:group/repo@main" required></label><button>加载配置</button><datalist id="porta-configs"></datalist></form>
+      </section>
+      <section aria-labelledby="porta-plugins-heading">
+        <h3 id="porta-plugins-heading">插件</h3>
+        <label class="porta-runtime-field">执行环境 <select id="porta-runtime" aria-label="执行环境"></select></label>
+        <ul id="porta-plugin-list" class="porta-plugin-list" aria-label="插件列表"></ul>
+        <form id="porta-plugin" class="porta-panel-form"><label>添加插件 <input name="source" list="porta-plugins" placeholder="插件 ID、URL 或 team:group/repo@main" required></label><button>加载插件</button><datalist id="porta-plugins"></datalist></form>
+      </section>
+      <details class="porta-panel-advanced">
+        <summary>高级设置</summary>
+        <form id="porta-mirror" class="porta-panel-form"><label>GitHub 文件镜像 <input name="mirror" placeholder="https://mirror.example/{url}"></label><button>保存镜像</button></form>
+        <form id="porta-git" class="porta-panel-form">
+          <label>Git 源别名 <input name="alias" list="porta-git-aliases" placeholder="team" required></label>
+          <label>Raw 文件地址模板 <input name="template" placeholder="https://git.example/{repo}/-/raw/{ref}/{file}" required></label>
+          <button>保存 Git 源</button><button type="button" id="porta-git-remove">删除 Git 源</button>
+          <datalist id="porta-git-aliases"></datalist>
+        </form>
+        <button type="button" id="porta-default">恢复默认配置</button>
+      </details>
+    </div>
+    <footer class="porta-panel-footer"><p id="porta-result" role="status"></p><button type="button" id="porta-discard" hidden>放弃修改</button><button type="button" id="porta-apply">完成</button></footer>
+  </dialog>
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

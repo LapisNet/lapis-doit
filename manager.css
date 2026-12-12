@@ -1,0 +1,102 @@
+:where(#porta-dialog) {
+  color-scheme: light dark;
+  box-sizing: border-box;
+  width: min(650px, calc(100vw - 24px));
+  max-height: min(780px, calc(100dvh - 24px));
+  padding: 0;
+  overflow: hidden;
+  color: var(--manager-text, CanvasText);
+  background: var(--manager-bg, Canvas);
+  border: 1px solid var(--manager-border, color-mix(in srgb, CanvasText 20%, transparent));
+  border-radius: 16px;
+  box-shadow: var(--manager-shadow, 0 18px 60px #0005);
+  font: inherit;
+}
+:where(#porta-dialog[open]) { display: flex; flex-direction: column; }
+:where(#porta-dialog)::backdrop { background: #0008; }
+:where(#porta-dialog) :where(h2, h3, p, ul) { margin: 0; }
+:where(#porta-dialog) :where(h2) { font-size: 1.25rem; }
+:where(#porta-dialog) :where(h3) { margin-bottom: 10px; font-size: 1rem; }
+:where(#porta-summary) { font-size: .82rem; color: var(--manager-muted, GrayText); overflow-wrap: anywhere; }
+:where(.porta-panel-header, .porta-panel-footer) { padding: 14px 20px; }
+:where(.porta-panel-header) {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--manager-border, color-mix(in srgb, CanvasText 20%, transparent));
+}
+:where(.porta-panel-body) { display: grid; gap: 20px; padding: 16px 20px; min-height: 0; overflow: auto; }
+:where(.porta-panel-form) { display: flex; gap: 8px; align-items: end; }
+:where(.porta-panel-form label) { display: grid; gap: 4px; flex: 1; min-width: 0; font-size: .82rem; }
+:where(#porta-dialog) :where(button, input:not([role="switch"])) {
+  box-sizing: border-box;
+  min-height: 36px;
+  border: 1px solid var(--manager-border, color-mix(in srgb, CanvasText 20%, transparent));
+  border-radius: 8px;
+  background: var(--manager-control, Field);
+  color: inherit;
+  font: inherit;
+  padding: 5px 10px;
+}
+:where(#porta-dialog) :where(button) { cursor: pointer; }
+:where(#porta-dialog) :where(button):hover { background: var(--manager-hover, color-mix(in srgb, CanvasText 8%, Canvas)); }
+:where(.porta-panel-close) { min-width: 36px; }
+:where(.porta-plugin-list) {
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--manager-border, color-mix(in srgb, CanvasText 20%, transparent));
+  border-radius: 10px;
+  margin-bottom: 12px;
+}
+:where(.porta-plugin-list:empty) { display: none; }
+:where(.porta-plugin-row) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+}
+:where(.porta-plugin-row + .porta-plugin-row) { border-top: 1px solid var(--manager-border, color-mix(in srgb, CanvasText 20%, transparent)); }
+:where(.porta-plugin-name, .porta-plugin-meta) { display: block; overflow-wrap: anywhere; }
+:where(.porta-plugin-meta) { color: var(--manager-muted, GrayText); font-size: .75rem; }
+:where(.porta-plugin-switch) {
+  appearance: none;
+  box-sizing: border-box;
+  position: relative;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 22px;
+  margin: 0;
+  border: 1px solid var(--manager-border, GrayText);
+  border-radius: 20px;
+  background: var(--manager-switch-off, GrayText);
+  cursor: pointer;
+}
+:where(.porta-plugin-switch)::before {
+  content: '';
+  position: absolute;
+  inset: 2px auto auto 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--manager-switch-thumb, white);
+  transition: transform .15s ease;
+}
+:where(.porta-plugin-switch:checked) { background: var(--manager-accent, #2777c8); }
+:where(.porta-plugin-switch:checked)::before { transform: translateX(16px); }
+:where(.porta-plugin-switch:disabled) { opacity: .55; cursor: wait; }
+:where(.porta-panel-advanced summary) { cursor: pointer; }
+:where(.porta-panel-advanced form) { margin: 10px 0; }
+:where(.porta-panel-footer) { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--manager-border, color-mix(in srgb, CanvasText 20%, transparent)); }
+:where(.porta-panel-footer button) { flex: none; }
+:where(#porta-result) { flex: 1; min-width: 0; }
+:where(.porta-runtime-field) { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
+:where(#porta-runtime) { padding: 5px 8px; border-radius: 6px; background: var(--manager-control, Field); color: inherit; border: 1px solid var(--manager-border, GrayText); }
+:where(#porta-result) { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .85rem; color: var(--manager-muted, GrayText); }
+:where(#porta-result[data-error]) { color: var(--manager-error, #c03939); }
+@media (max-width: 420px) {
+  :where(.porta-panel-header, .porta-panel-body, .porta-panel-footer) { padding-inline: 12px; }
+  :where(.porta-panel-form) { flex-wrap: wrap; }
+  :where(.porta-panel-form label) { flex-basis: 100%; }
+}
