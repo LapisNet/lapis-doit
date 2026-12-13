@@ -48,6 +48,7 @@ const manager = {
       return change({ ...current, extras: [...new Set([...current.extras, url])], disabled: current.disabled.filter((id) => id !== manifest?.id) }, [url]);
     }
     if (kind === 'plugin' && action === 'unload') {
+      if (source === 'base-ui') throw new Error('base-ui 为必需插件，不能停用');
       const record = active.records.get(source);
       if (!record) throw new Error(`没有启用插件：${source}`);
       return change({ ...current, disabled: [...current.disabled, source] });
@@ -137,6 +138,10 @@ function renderPlugins() {
     toggle.setAttribute('role', 'switch');
     toggle.setAttribute('aria-label', id);
     toggle.checked = active.records.has(id);
+    if (id === 'base-ui') {
+      toggle.disabled = true;
+      meta.textContent += ' · 必需';
+    }
     toggle.addEventListener('change', () => {
       if (toggle.checked === active.records.has(id)) pending.delete(id);
       else pending.set(id, { enabled: toggle.checked, url });
@@ -283,7 +288,11 @@ try {
   renderGitSources();
   let saved;
   try { saved = JSON.parse(localStorage.getItem(STATE)); } catch { /* recover with defaults */ }
-  try { await change(saved || defaultState()); }
+  try {
+    if (saved) saved.disabled = (saved.disabled || []).filter((id) => id !== 'base-ui')
+      .map((id) => id === 'classic-ui' ? 'claudecode-like-ui' : id);
+    await change(saved || defaultState());
+  }
   catch (error) {
     if (!saved) throw error;
     await change(defaultState());

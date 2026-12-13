@@ -10,7 +10,7 @@ python -m http.server 8080
 
 打开 `http://localhost:8080`。用右上角「设置」选模型提供商、API 地址和模型名。模型及远程 MCP 服务要允许浏览器跨域调用。「配置与插件」和下列斜杠命令使用同一套加载器：
 
-**界面对比**：`base-ui` 提供独立可用的基础界面。`classic-ui` 和 `neolapis-ui` 是两个平级主题，只依赖 `base-ui`。在「配置与插件」开启 `neolapis-ui`，或输入 `/plugin load neolapis-ui`，即可切换到「✦ PortaCode / NeoLapis」。两者同时启用时优先显示 NeoLapis；关闭后回到仍启用的 Classic。也可以单独停用 Classic，或在配置里直接用 `neolapis-ui` 取代 `classic-ui`。
+**界面**：`base-ui` 强制加载。默认和 Alpine 配置都使用 `neolapis-ui`。要切换主题，在「配置与插件」开启 `claudecode-like-ui` 并关闭 `neolapis-ui`。两者同时启用时优先显示 NeoLapis，都关闭时使用基础界面。
 
 ```text
 /plugin list
@@ -28,15 +28,20 @@ python -m http.server 8080
 - **网络读取**：模型可以直接调用 `web_fetch` 读取 HTTP(S) 文本，无需写 JS，默认需要确认。`web_fetch` 和沙盒 `fetch(url)` 共用工作区网络设置，都是不带凭据、不跟随重定向的 GET，遵守浏览器 CORS。白名单默认关闭；可在「设置 → 工作区网络」勾选并保存，或预设 `workspace.network.enabled: true`。启用后仅允许列出的来源，列表为空时全部禁止。
 - **Alpine**：在「配置与插件」中启用 `portabox` 并应用，或输入 `/plugin load portabox`。普通静态部署上再运行 `/coi` 并等待页面刷新，随后试 `!uname -a`。`server.py` 直接提供隔离头；反代可配置 `COOP: same-origin` 和 `COEP: credentialless`，并为 `plugins/js-sandbox/runner.html` 添加 `Cross-Origin-Resource-Policy: cross-origin`，以便隔离页面继续使用 JS 环境。默认 JS 环境不需要隔离。可用 `/coi off` 注销加头的 Service Worker。PortaBox 按需加载，无公网连接，Linux 命令受 Blink 的 fork、管道等能力限制。可用插件参数 `moduleUrl` 更换 PortaBox ESM 地址。
 - **共享工作区**：JS 与 Alpine 使用同一份持久化文本文件。每条 Alpine 命令使用独立的 Wasm 实例，启动后复制当前文件到 `/workspace`，返回结果前同步其中新增、修改和删除的普通文件。命令之间只通过持久化工作区保留文件，沙盒内的其他状态不会保留。
-- **沙盒终端（可选）**：在「配置与插件」启用 `terminal`，或输入 `/plugin load terminal`。点击顶部「终端」或输入 `/terminal` 打开；直接在终端提示符（Alpine 的 `$` 或 JS 的 `›`）后输入，无需 `!`。首次打开时加载 xterm.js，支持 ANSI 颜色、滚动回看和跟随窗口调整尺寸；CDN 不可用时仍可在纯文本终端的提示符后输入。Enter 执行、Shift+Enter 换行、↑/↓ 浏览历史、Ctrl+L 清屏，运行中可点「停止」或按 Ctrl+C。输出和历史留在当前终端实例，不进入聊天或模型上下文；这是逐条执行的终端面板，不提供交互式 TTY。
+- **沙盒终端（可选）**：启用 `terminal` 后，点击顶栏「终端」或输入 `/terminal` 打开，默认铺满聊天区域。在终端标题栏或「设置 → 沙盒终端」切换至小窗，拖动标题栏调整位置。模式会自动保存。直接在提示符（Alpine 的 `$` 或 JS 的 `›`）后输入，无需 `!`。首次打开时加载 xterm.js，CDN 不可用时使用纯文本终端。Enter 执行、Shift+Enter 换行、↑/↓ 浏览历史、Ctrl+L 清屏，运行中可点「停止」或按 Ctrl+C。输出和历史留在当前终端实例，不进入聊天或模型上下文；这是逐条执行的终端面板，不提供交互式 TTY。
+- **环境文件管理器（可选）**：启用 `environment-files` 后，顶栏「文件」按钮切换工作区管理视图。路径栏、面包屑和 `..` 可导航目录；文件可预览、编辑、保存、下载，条目菜单可压缩、重命名、移动、复制、删除。文本和常见图片有内置预览，未知后缀点击后下载。删除会确认，写入已有文件也会确认覆盖。
 
 如果 Alpine 启动时报 `webix@github…/blink-browser/+esm` 无法加载，请更新应用并刷新页面。新版会自动将旧的 jsDelivr PortaBox 入口切换到 `https://esm.sh/portabox@0.1.7?bundle`。如果你的网络无法访问 esm.sh，可通过 PortaBox 插件的 `moduleUrl` 选项指定可访问的 ESM 打包入口。
-- **本机目录**：加载 `local-files` 后，设置页会出现导入、导出和忘记目录按钮，也可用 `/import`、`/export`。支持 File System Access API 时按工作区记住目录句柄，权限由浏览器管理；其他浏览器可用目录选择和 JSON 下载。
+- **本机目录**：加载 `local-files` 后，可在设置中手动导入、导出（也可用 `/import`、`/export`）。支持目录读写和 OPFS 时，「选择同步目录」按工作区记住授权目录，约每 2.5 秒检查一次新增和修改的文件（≤ 2 MiB，跳过 `.git`、`node_modules`）。首次连接不把工作区独有文件写到本机；冲突和单侧删除需手动处理。忘记目录可停止同步。输入框显示工作区 ID、`/workspace` 和浏览器提供的本机目录名，标准浏览器不提供绝对路径。
 - **持久化**：工作区优先用 OPFS，聊天历史与工具卡片用 IndexedDB。`default` 工作区沿用旧版文件和聊天数据；不同工作区 ID 的文件和历史分开保存。
-- **会话**：用「＋ 新会话」或 `/new` 开始一段新对话，旧会话会保留。用「会话」或 `/sessions` 切换、重命名或删除；刷新后会回到当前会话。`/clear` 只清空当前会话。同一工作区的会话共享文件，但各自有独立的模型上下文。
+- **会话**：用「＋ 新会话」或 `/new` 新建会话。点击侧栏会话右侧的 Fork 图标可复制完整历史并切换到新分支。「管理会话」或 `/sessions` 可切换、重命名、删除、导入和导出。单个 JSON 是原始 `messages` 数组，全部导出为 JSONL（每行一个数组）。可同时导入多个文件，导入会新建会话，保留当前会话。`/clear` 只清空当前会话。同一工作区的会话共享文件，各自有独立的模型上下文。
 - **工具调用上限**：在设置中可调整每条用户消息最多处理多少次工具调用（同一批内逐个计数，拒绝也计数）。默认 `0` 表示应用不限次数；也可在配置中设 `settings.maxToolCalls`。使用停止按钮可随时中止生成。
 
 如果 `run_js` 报执行器启动超时，检查 `plugins/js-sandbox/runner.html` 和 `runner.js` 是否随站点部署。自定义 CSP 需允许父页面嵌入同源执行器；执行器自身的策略允许 Blob Worker 和 JS 求值。若父页面使用 COEP，`runner.html` 也需要对应的 COEP（`server.py` 和 `/coi` 会自动加头）。
+
+### 文件预览处理器
+
+文件预览处理器通过 `api.service('environment-files/v1').registerHandler('ext', handler)` 注册。`handler.preview(file)` 返回 HTML；可选的 `handler.edit(file)` 返回编辑器 HTML，并由 `handler.save(container, file)` 保存。文件句柄提供 `path`、`name`、`extension`、`size()`、`readText()`、`writeText(text)`、`readBytes()`、`writeBytes(bytes)`。处理器的 HTML 会经标签和属性白名单过滤。完整示例见 [`plugins/environment-files/handlers.js`](plugins/environment-files/handlers.js)。
 
 ## 配置和来源
 
@@ -67,7 +72,7 @@ GitHub 文件镜像可在 GUI 填 `https://mirror.example/{url}`，其中 `{url}
 ```json
 {
   "apiVersion": 1,
-  "plugins": ["classic-ui", "js-sandbox", "workspace-tools", "web-fetch", "provider-openai", { "source": "./my-plugin/plugin.json", "options": { "label": "工具面板" } }],
+  "plugins": ["neolapis-ui", "js-sandbox", "workspace-tools", "web-fetch", "provider-openai", { "source": "./my-plugin/plugin.json", "options": { "label": "工具面板" } }],
   "runtime": "js-sandbox",
   "workspace": { "id": "demo", "env": { "MODE": "development" }, "network": { "enabled": true, "origins": ["https://example.com"] } },
   "providers": [{ "id": "ollama", "label": "Ollama", "provider": "openai", "baseUrl": "http://localhost:11434/v1", "model": "qwen3" }],

@@ -88,7 +88,9 @@ export async function activate(api) {
 
 ### 基于 base-ui 写主题
 
-清单声明 `"dependencies": ["base-ui"]`。`base-ui` 提供模板、基础 CSS、聊天交互和 `base-ui/v1` 服务。主题可以在 `activate` 时注册外观，只有选中的主题才会执行 `apply(root)`。优先级高者生效，同级后注册者生效。Classic 的优先级是 `-1`，NeoLapis 使用默认值 `0`。
+清单声明 `"dependencies": ["base-ui"]`。宿主强制加载 `base-ui`，提供模板、基础 CSS、聊天交互和 `base-ui/v1` 服务。主题可以在 `activate` 时注册外观，只有选中的主题才会执行 `apply(root)`。优先级高者生效，同级后注册者生效。`claudecode-like-ui` 的优先级是 `-1`，默认主题 NeoLapis 使用 `0`。
+
+插件可通过 `api.service('base-ui/v1').dialog({ title, message, actions })` 显示继承当前主题的原生对话框。每个 action 可设 `{ label, value, primary }`；Promise 在选择后返回 `value`，Esc 或关闭时返回 `null`。该方法在界面挂载后可用。
 
 ```js
 export function activate(api) {
@@ -115,7 +117,7 @@ export function activate(api) {
 
 来源解析规则与 `/plugin load` 共用：
 
-- 内置别名：`mcp`、`classic-ui` 等，来自 [`catalog.json`](../catalog.json)。外部插件的 `id` 不会自动变成索引别名。
+- 内置别名：`mcp`、`claudecode-like-ui` 等，来自 [`catalog.json`](../catalog.json)。外部插件的 `id` 不会自动变成索引别名。
 - URL：`https://example.com/addons/a/plugin.json`，或以 `/` 结尾的目录 URL。加载插件时目录补 `plugin.json`，加载配置时补 `config.json`。
 - 相对路径：用 `./` 或 `../` 开头。`dependencies`、`entry`、`api.asset()` 和 `api.read()` 以当前插件清单为基准；配置里的 `plugins[].source` 以配置清单为基准。ESM 中的相对 `import` 由浏览器相对模块本身解析。
 - GitHub：`owner/repo` 默认读 `HEAD`，`owner/repo@ref` 可固定分支、标签或 commit。仓库根目录放清单。镜像在「配置与插件 → 高级设置」配置，例如 `https://mirror.example/{url}`。GitHub Raw 返回 `text/plain` 时请选择单文件入口，带相对导入的模块需使用保留路径且 MIME 正确的静态服务或镜像。
@@ -133,7 +135,7 @@ export function activate(api) {
 {
   "apiVersion": 1,
   "plugins": [
-    "classic-ui", "js-sandbox", "workspace-tools", "provider-openai",
+    "neolapis-ui", "js-sandbox", "workspace-tools", "provider-openai",
     { "source": "./examples/greeting/plugin.json", "options": { "prefix": "欢迎" } },
     "./examples/welcome/plugin.json"
   ],
@@ -177,6 +179,7 @@ await api.addStyle('./panel.css');
 
 - `api.registerCommand('/name', '说明', async (args) => '返回文本')`：经典界面按空白拆分参数，命令需以 `/` 加小写字母开头。`/config` 和 `/plugin` 保留；避免与界面已有的 `/help`、`/new`、`/sessions`、`/clear`、`/settings`、`/theme` 冲突。`api.commands()` 返回插件命令条目迭代器。
 - `api.registerService(name, service)` / `api.service(name)`：同一运行实例内共享 JS 对象，可以公开同步或异步方法。服务名与插件 ID 独立，不自动校验方法签名。
+- 启用 `environment-files` 后，`api.service('environment-files/v1')` 提供 `registerHandler(extension, handler)`、`open(path?)` 和 `extensions()`。文件处理器的 `preview(file)`、可选 `edit(file)` 与 `save(container, file)` 契约见 [README 文件预览处理器](../README.md#文件预览处理器)。处理器返回的 HTML 经过标签、属性白名单过滤。
 - `api.notify(name, detail)` / `api.on(name, handler)`：发布与订阅，处理函数直接收到 `detail`。宿主不等待异步监听器。自定义事件建议加插件前缀。
 
 | 事件 | 数据 |
@@ -184,6 +187,10 @@ await api.addStyle('./panel.css');
 | `mounted` | 页面已接入 DOM |
 | `settings` | 更新后的有效设置 |
 | `sessions:changed` | 会话列表、标题或当前会话发生变化，可重新查询 `api.agent.sessions()` |
+| `tool:approval` | 基础界面显示或关闭工具审批，值为布尔值 |
+| `base-ui:panel` | 主面板切换为 `chat`、`files` 或 `terminal`，其他占用聊天区域的面板应收起 |
+| `local-files:directory` | 本机目录显示名称或未选择提示 |
+| `local-files:updated` | 同步写入工作区的相对文件路径 |
 | `turn:start` / `turn:end` | 开始时 `{ text }`，结束时无参数 |
 | `message` | 模型回复记录，可能含 `tool_calls` |
 | `tool:result` | `{ name, result, status }` |
@@ -216,12 +223,14 @@ api.registerTool({
 
 ### 提供商、执行环境和会话
 
+`api.agent.forkSession(id)` 复制指定会话的完整消息记录并切换到新分支，沿用同一个工作区，不重新执行工具。
+
 - `api.registerProvider(id, adapter)`：适配器提供 `label`、`streamChat({ settings, messages, signal, tools, systemPrompt, onThinking, onDelta })`，可选 `fetchModels({ baseUrl, apiKey })`。流式回调参数为 `(增量, 累积内容)`，最终返回 `{ content, thinking, tool_calls }`。参考 [模型传输层](../plugins/model-client.js)。通过 `api.provider(id)`、`api.providers()` 查询。
 - `api.registerRuntime(id, runtime)` 注册执行环境；`api.runtime(id)` 按 ID 查询，`api.runtimes()` 返回 `[id, runtime]` 条目迭代器。`api.runtime()` 获取当前环境，依赖最终选择的插件应在 `afterMount` 或之后调用。面板显式选择优先；否则宿主优先选用最后启用的运行时，再回退到保存的选择、配置默认值或第一个可用环境。
-- 内置运行时提供 `label`、`language`、`example`、`instructions`、`run(code, { signal })` 和共享文件接口 `readFile(path)`、`writeFile(path, content)`、`listFiles(dir)`、`deleteFile(path)`、`sync()`。文件接口直接访问持久化文本工作区，调用时无需启动 Wasm。PortaBox 在命令前复制工作区，在返回结果前同步普通文件的变化；如果发现同一个文件在此期间被其他操作改动，会报告冲突。
+- 内置运行时提供 `label`、`language`、`example`、`instructions`、`run(code, { signal })` 和共享工作区接口 `readFile(path)`、`writeFile(path, content)`、`readBytes(path)`、`writeBytes(path, bytes)`、`fileSize(path)`、`listFiles(dir)`、`listDirectory(path)`、`createDirectory(path)`、`deleteDirectory(path)`、`deleteFile(path)`、`sync()`。路径限制在 `/workspace` 内。PortaBox 在命令前复制工作区，在返回结果前同步普通文件和目录的变化；发现并发文件修改时会报告冲突。
 - `run` 返回 `{ stdout, stderr, exitCode }`。`workspace-tools` 按 `language === 'shell'` 选择 `bash`，其他情况使用 `run_js`。其他语言应配套注册对应工具。
 - `api.store`：工作区底层持久化存储，提供 `readFile`、`writeFile`、`deleteFile`、`listAllFiles`、`exportAllEntries`。
-- `api.agent`：`sessions()`、`history()` 查询会话；`newSession()`、`selectSession(id)`、`renameSession(id, name)`、`deleteSession(id)`、`clear()` 管理会话；`submit(text, view)`、`stop()` 控制生成。基础界面的插件命令已在 `agent.task()` 中执行，不能再嵌套调用会获取任务锁的操作；会话切换可由独立按钮触发。自定义视图可参考 [基础界面](../plugins/base-ui/index.js) 的 `agent.submit` 调用。
+- `api.agent`：`sessions()`、`history(id?)` 查询会话；`importSessions([messages, ...])` 批量新建会话并返回 ID 数组，不切换会话；`newSession()`、`selectSession(id)`、`renameSession(id, name)`、`deleteSession(id)`、`clear()` 管理会话；`submit(text, view)`、`stop()` 控制生成。基础界面的插件命令已在 `agent.task()` 中执行，不能再嵌套调用会获取任务锁的操作；会话切换可由独立按钮触发。自定义视图可参考 [基础界面](../plugins/base-ui/index.js) 的 `agent.submit` 调用。
 - `api.settings()` 读取有效设置，`api.updateSettings(patch)` 浅合并并保存本地覆盖，`api.resetSettings()` 清除本地覆盖。插件自己的选项优先放在 `api.options`。不要将完整设置对象写入日志或工具返回值。
 
 ## 5. 发布前自测

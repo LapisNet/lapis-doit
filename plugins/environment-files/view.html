@@ -1,0 +1,24 @@
+<section class="environment-files-view" data-files-view hidden aria-label="环境文件管理器">
+  <header class="environment-files-toolbar">
+    <div class="environment-files-title"><h1>工作区文件</h1><span data-files-runtime></span></div>
+    <div class="environment-files-actions">
+      <button type="button" data-files-show-hidden aria-pressed="false" title="显示以点开头的文件和文件夹">显示隐藏项</button>
+      <button type="button" data-files-compress-current title="压缩当前目录">压缩当前目录</button>
+      <button type="button" data-files-new-file title="新建文件">新建文件</button>
+      <button type="button" data-files-new-folder title="新建文件夹">新建文件夹</button>
+      <button type="button" data-files-refresh title="刷新目录">刷新</button>
+    </div>
+  </header>
+  <nav class="environment-files-pathbar environment-files-breadcrumbs" data-files-breadcrumbs aria-label="路径导航">
+    <div id="environment-files-path" data-files-path contenteditable="false" role="textbox" aria-label="工作区路径" aria-multiline="false" spellcheck="false"></div>
+  </nav>
+  <p class="environment-files-status" data-files-status role="status" aria-live="polite"></p>
+  <div class="environment-files-content">
+    <div class="environment-files-list" data-files-list role="list" aria-label="文件列表"></div>
+    <section class="environment-files-preview" data-files-preview hidden aria-label="文件预览">
+      <header><div><strong data-preview-name></strong><span data-preview-mode></span></div><button type="button" data-preview-close aria-label="关闭预览">关闭</button></header>
+      <div class="environment-files-preview-body" data-preview-body></div>
+      <footer><button type="button" data-preview-edit>编辑</button><button type="button" data-preview-save hidden>保存更改</button></footer>
+    </section>
+  </div>
+</section>

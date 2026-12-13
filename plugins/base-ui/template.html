@@ -66,6 +66,7 @@
 
         <!-- Floating Rounded Composer Card -->
         <form class="composer-card" id="composer-form">
+          <div id="composer-workspace"></div>
           <div class="composer-input-wrap">
             <textarea
               id="prompt-input"
@@ -127,6 +128,10 @@
           <button type="button" class="btn-secondary" id="btn-open-session">切换</button>
           <button type="button" class="btn-secondary" id="btn-rename-session">重命名</button>
           <button type="button" class="btn-secondary" id="btn-delete-session">删除</button>
+          <button type="button" class="btn-secondary" id="btn-export-session">导出所选 JSON</button>
+          <button type="button" class="btn-secondary" id="btn-export-sessions">导出全部 JSONL</button>
+          <button type="button" class="btn-secondary" id="btn-import-sessions">导入会话</button>
+          <input type="file" id="session-files" accept=".json,.jsonl" multiple hidden>
         </div>
         <p id="session-status" role="status"></p>
       </div>

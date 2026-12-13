@@ -8,6 +8,16 @@ export function styledOutput(text) {
     (sequence) => /^\x1b\[[\d;:]*m$/.test(sequence) ? sequence : '');
 }
 
+export function terminalTheme(container) {
+  const style = getComputedStyle(container);
+  const color = (name) => style.getPropertyValue(`--terminal-${name}`).trim();
+  return {
+    background: color('bg'), foreground: color('fg'), cursor: color('fg'), cursorAccent: color('bg'),
+    selectionBackground: color('selection'), brightBlack: color('muted'),
+    brightGreen: color('command'), brightRed: color('error'),
+  };
+}
+
 export async function createDisplay(container, signal, { onText, onKey }) {
   signal.throwIfAborted();
   const stylesheet = document.createElement('link');
@@ -34,7 +44,7 @@ export async function createDisplay(container, signal, { onText, onKey }) {
       convertEol: true, cursorBlink: true, scrollback: 1000,
       fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 14,
       cursorInactiveStyle: 'none',
-      theme: { background: '#0b111a', foreground: '#e1e8f3', brightBlack: '#a0afc2', selectionBackground: '#3c516e' },
+      theme: terminalTheme(container), minimumContrastRatio: 4.5,
     });
     const fit = new (addon.FitAddon ?? addon.default.FitAddon)();
     terminal.loadAddon(fit);
@@ -96,6 +106,7 @@ export async function createDisplay(container, signal, { onText, onKey }) {
       },
       edit(value) { desired = value; redraw(); },
       focus() { terminal.focus(); },
+      updateTheme() { terminal.options.theme = terminalTheme(container); },
       clear() { enqueue(async () => { await erasePrompt(); await write('\x1b[2J\x1b[3J\x1b[H'); await paintPrompt(); }); },
       hasSelection() { return terminal.hasSelection(); },
     };

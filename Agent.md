@@ -17,8 +17,9 @@
 | 会话、模型与工具调用循环、停止与审批 | `js/core/agent.js` |
 | 设置、会话存储、旧历史迁移、工作区文件 | `js/storage.js` |
 | 共享布局、会话侧栏、聊天交互、模型菜单 | `plugins/base-ui/` |
-| 独立主题 | `plugins/classic-ui/`、`plugins/neolapis-ui/`，均依赖 `base-ui` |
+| 独立主题 | `plugins/claudecode-like-ui/`、默认 `plugins/neolapis-ui/`，均依赖强制加载的 `base-ui` |
 | JS 沙盒、工作区工具、网络 | `plugins/js-sandbox/`、`plugins/workspace-tools/`、`plugins/web-fetch/`、`plugins/network.js` |
+| 环境文件管理器和预览处理器 | `plugins/environment-files/`；共享工作区接口在 `plugins/workspace.js`、`js/storage.js` |
 | 模型协议、MCP | `plugins/provider-*/`、`plugins/model-client.js`、`plugins/mcp/` |
 | 可选 Linux 环境、本机目录 | `plugins/portabox/`、`plugins/local-files/` |
 | 内置索引、默认启用项 | `catalog.json`、`configs/*.json` |

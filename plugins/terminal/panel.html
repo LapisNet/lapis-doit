@@ -1,7 +1,10 @@
 <dialog class="sandbox-terminal" aria-labelledby="sandbox-terminal-title">
   <header>
-    <div><h2 id="sandbox-terminal-title">沙盒终端</h2><p><span data-terminal-runtime></span> · <span data-terminal-renderer>正在加载 xterm.js…</span></p></div>
-    <button type="button" data-terminal-close>关闭</button>
+    <div><h2 id="sandbox-terminal-title">沙盒终端</h2><p data-terminal-runtime></p></div>
+    <div class="sandbox-terminal-buttons">
+      <button type="button" data-terminal-mode>小窗</button>
+      <button type="button" data-terminal-close>关闭</button>
+    </div>
   </header>
   <div class="sandbox-terminal-log" data-terminal-log>
     <div data-terminal-output role="log" aria-label="沙盒输出"></div>

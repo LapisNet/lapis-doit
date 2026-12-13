@@ -18,9 +18,9 @@ export async function activate(api) {
   await api.addTemplate({ slot: 'settings', html: `
     <fieldset data-network-settings>
       <legend>工作区网络（web_fetch / JS）</legend>
-      <label><input type="checkbox" data-network-enabled> 启用网络白名单</label>
+      <label class="checkbox-row"><input type="checkbox" data-network-enabled> 启用网络白名单</label>
       <label><span>允许的来源（每行一个，例如 https://example.com）</span><textarea rows="3" data-network-origins></textarea></label>
-      <button type="button" data-network-save>保存网络设置</button>
+      <div class="row-actions"><button class="btn-secondary" type="button" data-network-save>保存网络设置</button></div>
       <p role="status" data-network-status></p>
     </fieldset>` });
   api.afterMount((root) => {

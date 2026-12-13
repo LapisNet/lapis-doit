@@ -10,6 +10,7 @@ export class PluginHost {
   }
 
   resolve(source, kind, base) {
+    if (kind === 'plugin' && (source === 'classic-ui' || source === httpUrl('./plugins/classic-ui/plugin.json', this.catalogUrl).href)) source = 'claudecode-like-ui';
     return sourceUrl(source, kind, this.catalog[`${kind}s`], base || this.catalogUrl, this.catalogUrl, this.gitSources);
   }
 
@@ -21,6 +22,7 @@ export class PluginHost {
     const runtimeOwners = new Map();
     const inventory = new Map();
     const disabled = new Set(state.disabled || []);
+    disabled.delete('base-ui');
     const approved = new Set(state.approved || []);
     const visit = async (source, base, chain = [], options = {}, explicit = false) => {
       const url = this.resolve(source, 'plugin', base);
@@ -52,6 +54,7 @@ export class PluginHost {
       }
       records.set(manifest.id, { manifest, url, entry, options });
     };
+    await visit('base-ui', this.catalogUrl);
     for (const item of config.plugins) await visit(item.source, configUrl, [], item.options, true);
     for (const source of state.extras || []) await visit(source, this.catalogUrl);
 

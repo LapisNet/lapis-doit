@@ -81,11 +81,20 @@ export class PortaSandbox {
   async restoreFromOPFS() {
     const before = new Map();
     for (const path of await this.store.listAllFiles()) {
-      before.set(`${WORKSPACE_DIR}/${path}`, await this.store.readFile(path));
+      before.set(`${WORKSPACE_DIR}/${path}`, await this.store.readBytes(path));
     }
+    before.directories = new Set((await this.store.listAllDirectories()).map((path) => `${WORKSPACE_DIR}/${path}`));
     const fs = this.instance._client?.host?.fs;
     if (!fs?.readdir) throw new Error('当前 PortaBox 版本不支持工作区同步');
     const directories = new Set([WORKSPACE_DIR]);
+    for (const path of [...before.directories].sort((a, b) => a.length - b.length)) {
+      let dir = WORKSPACE_DIR;
+      for (const part of path.slice(WORKSPACE_DIR.length + 1).split('/')) {
+        dir += `/${part}`;
+        if (!directories.has(dir)) fs.mkdir(dir);
+        directories.add(dir);
+      }
+    }
     for (const [path, content] of before) {
       let dir = WORKSPACE_DIR;
       for (const part of path.slice(WORKSPACE_DIR.length + 1).split('/').slice(0, -1)) {
@@ -102,17 +111,41 @@ export class PortaSandbox {
     const after = new Set(await this.listFiles());
     // Only touch files changed by this command. Never delete newly added host files.
     for (const path of new Set([...before.keys(), ...after])) {
-      const content = after.has(path) ? await this.readFile(path) : undefined;
-      if (content === before.get(path)) continue;
+      const content = after.has(path) ? await this.readFileBytes(path) : undefined;
+      if (content === undefined && before.get(path) === undefined) continue;
+      if (content && before.has(path) && content.length === before.get(path).length && content.every((byte, index) => byte === before.get(path)[index])) continue;
       let existing;
-      try { existing = await this.store.readFile(path); }
+      try { existing = await this.store.readBytes(path); }
       catch (error) {
         if (error.name !== 'NotFoundError' && !error.message.startsWith('File not found:')) throw error;
       }
-      if (existing === content) continue;
-      if (existing !== before.get(path)) throw new Error(`工作区文件已被其他操作修改：${path}`);
+      if (existing !== undefined && content && existing.length === content.length && existing.every((byte, index) => byte === content[index])) continue;
+      const old = before.get(path);
+      if ((existing === undefined) !== (old === undefined) || (existing && old &&
+          (existing.length !== old.length || !existing.every((byte, index) => byte === old[index])))) {
+        throw new Error(`工作区文件已被其他操作修改：${path}`);
+      }
       if (content === undefined) await this.store.deleteFile(path);
-      else await this.store.writeFile(path, content);
+      else await this.store.writeBytes(path, content);
+    }
+    const fs = this.instance._client?.host?.fs;
+    const directories = new Set();
+    const walk = (dir) => {
+      for (const name of fs.readdir(dir)) {
+        if (name === '.' || name === '..') continue;
+        const path = `${dir}/${name}`;
+        if (!fs.isDir(fs.lstat(path).mode)) continue;
+        directories.add(path);
+        walk(path);
+      }
+    };
+    walk(WORKSPACE_DIR);
+    for (const path of directories) {
+      if (!before.directories.has(path)) await this.store.createDirectory(path);
+    }
+    const removed = [...before.directories].filter((path) => !directories.has(path));
+    for (const path of removed.filter((path) => !removed.some((other) => other !== path && path.startsWith(`${other}/`)))) {
+      await this.store.deleteDirectory(path);
     }
   }
 
@@ -135,6 +168,28 @@ export class PortaSandbox {
     return await this.store.readFile(absPath);
   }
 
+  async readFileBytes(path) {
+    const absPath = resolvePath(path);
+    const fs = this.instance?._client?.host?.fs;
+    if (this.mode === 'portabox' && fs?.readFile) return new Uint8Array(fs.readFile(absPath));
+    return this.store.readBytes(absPath);
+  }
+
+  async listDirectories(dir = WORKSPACE_DIR) {
+    const fs = this.instance?._client?.host?.fs;
+    if (!fs?.readdir) return (await this.store.listAllDirectories()).map((path) => `${WORKSPACE_DIR}/${path}`);
+    const result = [];
+    const walk = (path) => {
+      for (const name of fs.readdir(path)) {
+        if (name === '.' || name === '..') continue;
+        const child = `${path}/${name}`;
+        if (fs.isDir(fs.lstat(child).mode)) { result.push(child); walk(child); }
+      }
+    };
+    walk(dir);
+    return result;
+  }
+
   async listFiles(dir = '.') {
     const absDir = resolvePath(dir);
     if (this.mode === 'portabox' && this.instance) {
@@ -152,13 +207,15 @@ export class PortaSandbox {
             else if (fs.isFile(mode)) files.push(path);
           }
         };
-        walk(absDir);
+        try { walk(absDir); }
+        catch (error) { if (error.code === 'ENOENT') return []; throw error; }
         return files.sort();
       }
       throw new Error('当前 PortaBox 版本不支持可靠地列出工作区文件');
     }
     const all = await this.store.listAllFiles();
-    return all.map((f) => `${WORKSPACE_DIR}/${f}`);
+    const prefix = absDir === WORKSPACE_DIR ? '' : `${absDir.slice(WORKSPACE_DIR.length + 1)}/`;
+    return all.filter((f) => !prefix || f.startsWith(prefix)).map((f) => `${WORKSPACE_DIR}/${f}`);
   }
 
   async runProgram(program, args, signal) {

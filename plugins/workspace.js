@@ -11,7 +11,10 @@ export function workspaceFiles(store) {
   };
   return {
     readFile: (path) => store.readFile(path), writeFile, listFiles,
+    readBytes: (path) => store.readBytes(path), writeBytes: (path, bytes) => store.writeBytes(path, bytes), fileSize: (path) => store.fileSize(path),
     deleteFile: (path) => store.deleteFile(path),
+    listDirectory: (path = '.') => store.listDirectory(path),
+    createDirectory: (path) => store.createDirectory(path), deleteDirectory: (path) => store.deleteDirectory(path),
     sync: async () => (await store.listAllFiles()).length,
   };
 }

@@ -7,7 +7,7 @@ const runner = new URL('./runner.html', import.meta.url);
 export function activate(api) {
   const { store, config, signal: lifetime } = api;
   const files = workspaceFiles(store);
-  const ops = new Map(['readFile', 'writeFile', 'listFiles', 'deleteFile'].map((name) => [name, files[name]]));
+  const ops = new Map(['readFile', 'writeFile', 'readBytes', 'writeBytes', 'fileSize', 'listFiles', 'deleteFile', 'listDirectory', 'createDirectory', 'deleteDirectory'].map((name) => [name, files[name]]));
   const run = (code, { signal } = {}) => {
     if (typeof code !== 'string') throw new Error('需要 JS 源码');
     const runAbort = new AbortController();

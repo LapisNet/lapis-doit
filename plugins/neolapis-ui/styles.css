@@ -77,14 +77,14 @@
 .neo-slash { font-weight: 400; color: var(--text-muted); }
 .agent-spinner::before { content: '✦'; font-size: 20px; }
 .assistant-label { color: var(--red); font-weight: 700; }
-.session-nav-item, .icon-btn, .badge, .starter-chip, .composer-card, .effort-bar, .effort-btn,
+.session-nav-row, .icon-btn, .badge, .starter-chip, .composer-card, .effort-bar, .effort-btn,
 .model-picker-trigger, .model-picker-options, .model-picker-options button, .btn-send,
 .btn-primary, .btn-secondary, .btn-stop, .tool-card, .tool-output, .tool-approval,
 .msg-user .msg-line, .msg-body pre, .settings-dialog, .slash-popup, .slash-item,
 fieldset, label input, label select, #porta-dialog, .porta-plugin-list, .porta-panel-form input,
 #porta-dialog button, .settings-dialog textarea { border-radius: 2px; }
 .icon-btn { background: var(--bg-elevated); color: var(--blue); }
-.icon-btn:hover, .session-nav-item:hover, .session-nav-item[aria-current="true"], .model-picker-options button[aria-pressed="true"] {
+.icon-btn:hover, .session-nav-row:hover, .session-nav-row:has([aria-current="true"]), .model-picker-options button[aria-pressed="true"] {
   background: var(--red-soft); color: var(--red); border-color: color-mix(in srgb, var(--red) 30%, transparent);
 }
 #btn-sessions, #porta-manager { color: var(--yellow); border-color: color-mix(in srgb, var(--neo-gold) 56%, transparent); }

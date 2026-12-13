@@ -3,6 +3,15 @@ import { loadSessions, saveSessions } from '../storage.js';
 const quiet = () => {};
 const nullView = { thinking: quiet, delta: quiet, finish: quiet, result: quiet };
 
+function validMessage(message) {
+  if (!message || !['user', 'assistant', 'tool', 'local_tool', 'system'].includes(message.role)) return false;
+  if (typeof message.content !== 'string' && !(message.role === 'assistant' && message.content === null && message.tool_calls?.length)) return false;
+  if (message.role === 'tool' && typeof message.tool_call_id !== 'string') return false;
+  return message.tool_calls == null || (message.role === 'assistant' && Array.isArray(message.tool_calls) &&
+    message.tool_calls.every((call) => typeof call?.id === 'string' && typeof call.function?.name === 'string' &&
+      typeof call.function.arguments === 'string'));
+}
+
 export function createAgent(api) {
   const workspace = api.config.workspace.id;
   let state;
@@ -47,7 +56,20 @@ export function createAgent(api) {
       tasks++;
       try { return await run(); } finally { tasks--; }
     },
-    async history() { return structuredClone(await history()); },
+    async history(id) {
+      await load();
+      return structuredClone((id === undefined ? current() : findSession(id)).messages);
+    },
+    async importSessions(histories) {
+      if (!Array.isArray(histories) || !histories.length) throw new Error('没有可导入的会话');
+      const imported = histories.map((messages, index) => {
+        if (!Array.isArray(messages) || !messages.every(validMessage)) throw new Error(`第 ${index + 1} 个会话的 messages 格式无效`);
+        const title = messages.find((message) => message.role === 'user')?.content.trim().replace(/\s+/g, ' ').slice(0, 32);
+        return { ...newSession(), title: title || `导入会话 ${index + 1}`, messages: structuredClone(messages) };
+      });
+      await this.task(() => changeSessions(() => { state.sessions = imported.concat(state.sessions); }));
+      return imported.map(({ id }) => id);
+    },
     async sessions() {
       await load();
       return { active: state.active, items: state.sessions.map(({ id, title }) => ({ id, title: title || '新会话' })) };
@@ -57,6 +79,16 @@ export function createAgent(api) {
         const session = newSession();
         state.sessions.unshift(session);
         state.active = session.id;
+      }));
+    },
+    forkSession(id) {
+      return this.task(() => changeSessions(() => {
+        const source = findSession(id);
+        const fork = newSession();
+        fork.title = `${(source.title || '新会话').slice(0, 73)} · Fork`;
+        fork.messages = structuredClone(source.messages);
+        state.sessions.unshift(fork);
+        state.active = fork.id;
       }));
     },
     selectSession(id) {

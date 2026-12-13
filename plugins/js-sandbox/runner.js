@@ -17,7 +17,7 @@ self.onmessage = async ({data}) => {
     return;
   }
   if (data.kind !== 'run') return;
-  const fs = Object.freeze(Object.fromEntries(['readFile', 'writeFile', 'listFiles', 'deleteFile'].map(op => [op, (...args) => rpc(op, ...args)])));
+  const fs = Object.freeze(Object.fromEntries(['readFile', 'writeFile', 'readBytes', 'writeBytes', 'fileSize', 'listFiles', 'deleteFile', 'listDirectory', 'createDirectory', 'deleteDirectory'].map(op => [op, (...args) => rpc(op, ...args)])));
   const env = Object.freeze(data.env);
   const fetch = (url) => rpc('fetch', String(url));
   const lines = [];

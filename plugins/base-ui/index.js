@@ -10,8 +10,13 @@ export async function activate(api) {
   // Select one skin before loading its assets, even when several are enabled.
   let skin;
   api.registerService('base-ui/v1', {
+    showDialog: null,
     registerSkin({ priority = 0, apply }) {
       if (!skin || priority >= skin.priority) skin = { priority, apply };
+    },
+    dialog(options) {
+      if (!this.showDialog) return Promise.reject(new Error('基础界面对话框尚未挂载'));
+      return this.showDialog(options);
     },
   });
   api.afterMount((root) => skin?.apply(root));
@@ -34,6 +39,32 @@ function markdown(source) {
 async function mount(api) {
   const { root, agent, signal } = api;
   const $ = (id) => root.querySelector(`#${id}`);
+  const sharedDialog = document.createElement('dialog');
+  sharedDialog.className = 'settings-dialog shared-dialog';
+  sharedDialog.setAttribute('aria-labelledby', 'shared-dialog-title');
+  sharedDialog.innerHTML = '<form method="dialog" class="settings-form"><div class="dialog-header"><h2 id="shared-dialog-title"></h2></div><div class="dialog-body"><p data-shared-dialog-message></p></div><div class="dialog-footer" data-shared-dialog-actions></div></form>';
+  root.append(sharedDialog);
+  const sharedService = api.service('base-ui/v1');
+  sharedService.showDialog = ({ title, message = '', actions = [{ label: '确定', value: true, primary: true }] }) => new Promise((resolve) => {
+    const heading = sharedDialog.querySelector('#shared-dialog-title');
+    const content = sharedDialog.querySelector('[data-shared-dialog-message]');
+    const footer = sharedDialog.querySelector('[data-shared-dialog-actions]');
+    heading.textContent = String(title || '提示');
+    content.textContent = String(message);
+    footer.replaceChildren(...actions.map(({ label, value, primary }) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = primary ? 'btn-primary' : 'btn-secondary';
+      button.textContent = String(label);
+      button.addEventListener('click', () => { sharedDialog.close(); resolve(value); }, { once: true });
+      return button;
+    }));
+    const cancel = () => resolve(null);
+    sharedDialog.addEventListener('cancel', cancel, { once: true });
+    sharedDialog.addEventListener('close', cancel, { once: true });
+    sharedDialog.showModal();
+  });
+  signal.addEventListener('abort', () => { sharedService.showDialog = null; sharedDialog.remove(); }, { once: true });
   const refreshQuickModel = createModelPicker($('quick-model-select'), '快捷切换模型', signal);
   const refreshUpstreamModel = createModelPicker($('cfg-model-select'), '选择上游模型', signal);
   const transcript = $('transcript');
@@ -107,12 +138,13 @@ async function mount(api) {
           const box = document.createElement('div');
           box.className = 'tool-approval';
           box.innerHTML = `<strong>确认执行 ${escape(name)}</strong><pre>${escape(JSON.stringify(args, null, 2))}</pre><div class="tool-approval-actions"><button class="btn-primary" data-choice="allow">允许</button><button class="btn-secondary" data-choice="deny">拒绝</button></div>`;
-          const finish = (allow) => { abort.removeEventListener('abort', cancel); box.remove(); resolve(allow); };
+          const finish = (allow) => { abort.removeEventListener('abort', cancel); box.remove(); api.notify('tool:approval', false); resolve(allow); };
           const cancel = () => finish(false);
           if (abort.aborted) { cancel(); return; }
           abort.addEventListener('abort', cancel, { once: true });
           box.onclick = (event) => { const choice = event.target.closest('[data-choice]')?.dataset.choice; if (choice) finish(choice === 'allow'); };
           card.append(box);
+          api.notify('tool:approval', true);
           scroll();
         });
       },
@@ -122,7 +154,7 @@ async function mount(api) {
     busy = value;
     $('btn-stop')?.classList.toggle('hidden', !value);
     $('btn-send')?.classList.toggle('hidden', value);
-    for (const button of root.querySelectorAll('#btn-new-session, #btn-sessions, .session-nav-item')) button.disabled = value;
+    for (const button of root.querySelectorAll('#btn-new-session, #btn-sessions, #session-navigation button')) button.disabled = value;
     if ($('status-text')) $('status-text').textContent = value ? 'Agent 思考 / 执行中…' : '就绪 · 输入 /help 查看命令';
   };
   const openSettings = () => {
@@ -168,6 +200,13 @@ async function mount(api) {
     if (event.key === 'Escape' && sidebar.classList.contains('is-open')) { toggleSidebar(false); sidebarButton?.focus(); }
   });
   if ($('session-workspace')) $('session-workspace').textContent = `工作区 · ${api.config.workspace.id}`;
+  const showWorkspace = (local) => {
+    const label = $('composer-workspace');
+    if (!label) return;
+    label.textContent = label.title = `工作区 ${api.config.workspace.id} · /workspace${local ? ` · 本机：${local}` : ''}`;
+  };
+  showWorkspace();
+  api.on('local-files:directory', showWorkspace);
   const openSessions = async () => {
     if (!sessionsDialog) throw new Error('当前布局没有会话管理面板，可用 /new 新建会话');
     await updateSessionList();
@@ -180,6 +219,7 @@ async function mount(api) {
     resetComposer();
   };
   const resetComposer = () => {
+    api.notify('base-ui:panel', 'chat');
     toggleSidebar(false);
     prompt.value = '';
     prompt.style.height = 'auto';
@@ -206,9 +246,11 @@ async function mount(api) {
   const updateSidebar = async () => {
     const nav = $('session-navigation');
     if (!nav) return;
-    const focused = nav.contains(document.activeElement) ? document.activeElement.dataset.session : null;
+    const focused = nav.contains(document.activeElement) ? document.activeElement : null;
     const { active, items } = await agent.sessions();
-    const buttons = items.map(({ id, title }) => {
+    const rows = items.map(({ id, title }) => {
+      const row = document.createElement('div');
+      row.className = 'session-nav-row';
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'session-nav-item';
@@ -216,22 +258,68 @@ async function mount(api) {
       button.textContent = button.title = title;
       button.disabled = busy;
       if (id === active) button.setAttribute('aria-current', 'true');
-      return button;
+      const fork = document.createElement('button');
+      fork.type = 'button';
+      fork.className = 'session-fork';
+      fork.dataset.fork = id;
+      fork.disabled = busy;
+      fork.title = `Fork 会话：${title}`;
+      fork.setAttribute('aria-label', fork.title);
+      fork.innerHTML = `<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+        <circle cx="5" cy="4" r="2"/><circle cx="15" cy="4" r="2"/><circle cx="10" cy="16" r="2"/>
+        <path d="M5 6v1q0 3 5 3t5-3V6M10 10v4"/></svg>`;
+      row.append(button, fork);
+      return row;
     });
-    nav.replaceChildren(...buttons);
-    if (focused) buttons.find((button) => button.dataset.session === focused)?.focus({ preventScroll: true });
+    nav.replaceChildren(...rows);
+    if (focused) {
+      const key = focused.dataset.fork ? 'fork' : 'session';
+      [...nav.querySelectorAll('button')].find((button) => button.dataset[key] === focused.dataset[key])?.focus({ preventScroll: true });
+    }
   };
   api.on('sessions:changed', updateSidebar);
   listen($('session-navigation'), 'click', sessionAction(async (event) => {
-    const id = event.target.closest('[data-session]')?.dataset.session;
-    if (!id) return;
-    await agent.selectSession(id);
+    const action = event.target.closest('button')?.dataset;
+    if (action?.fork) await agent.forkSession(action.fork);
+    else if (action?.session) await agent.selectSession(action.session);
+    else return;
     await renderHistory();
     resetComposer();
   }));
   listen($('btn-new-session'), 'click', sessionAction(newConversation));
   listen($('btn-sessions'), 'click', sessionAction(openSessions));
   listen($('btn-close-sessions'), 'click', () => sessionsDialog.close());
+  const exportSessions = async (all) => {
+    const { items } = await agent.sessions();
+    const selected = all ? items : items.filter(({ id }) => id === $('session-list').value);
+    const parts = [];
+    for (const { id } of selected) parts.push(JSON.stringify(await agent.history(id), null, all ? 0 : 2), '\n');
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob(parts, { type: all ? 'application/x-ndjson' : 'application/json' }));
+    link.download = all ? 'sessions.jsonl' : `${selected[0].title.replace(/[\\/:*?"<>|]/g, '_')}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  };
+  listen($('btn-export-session'), 'click', sessionAction(() => exportSessions(false)));
+  listen($('btn-export-sessions'), 'click', sessionAction(() => exportSessions(true)));
+  listen($('btn-import-sessions'), 'click', () => $('session-files').click());
+  listen($('session-files'), 'change', sessionAction(async ({ target }) => {
+    const files = [...target.files];
+    target.value = '';
+    const histories = [];
+    for (const file of files) {
+      const text = await file.text();
+      const lines = /\.jsonl$/i.test(file.name) ? text.split(/\r?\n/) : [text];
+      for (const [index, line] of lines.entries()) {
+        if (!line.trim()) continue;
+        try { histories.push(JSON.parse(line)); }
+        catch { throw new Error(`${file.name} 第 ${index + 1} 条 JSON 无效`); }
+      }
+    }
+    const ids = await agent.importSessions(histories);
+    await updateSessionList(ids[0]);
+    $('session-status').textContent = `已导入 ${ids.length} 个会话`;
+  }));
   listen($('session-list'), 'change', (event) => { void updateSessionList(event.target.value); });
   listen($('btn-open-session'), 'click', sessionAction(async () => {
     await agent.selectSession($('session-list').value);
@@ -473,6 +561,7 @@ async function mount(api) {
     const toolCalls = new Map();
     for (const m of history) {
       if (m.role === 'user') user(m.content);
+      else if (m.role === 'system') note(m.content);
       else if (m.role === 'assistant') {
         if (m.content) assistant(false).delta(m.content);
         for (const call of m.tool_calls || []) toolCalls.set(call.id, call.function);

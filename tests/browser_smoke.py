@@ -3,6 +3,7 @@ import functools
 import http.server
 import json
 import os
+import re
 from pathlib import Path
 import threading
 
@@ -78,12 +79,9 @@ def main():
         assert not page.evaluate('crossOriginIsolated')
         assert not page.evaluate('navigator.serviceWorker.controller')
         assert not any('containers/' in request or 'coi-serviceworker' in request for request in requests)
-        expect(page.locator('.brand-mark img')).to_be_visible()
-        page.wait_for_function("document.querySelector('.brand-mark img').naturalWidth > 0")
         manager()
         skin = page.get_by_role('switch', name='neolapis-ui', exact=True)
-        skin.check()
-        expect(page).to_have_title('PortaCode')
+        expect(skin).to_be_checked()
         page.locator('#porta-close').click()
         expect(page).to_have_title('✦ PortaCode / NeoLapis')
         expect(page.locator('.brand-name')).to_have_text('✦ PortaCode / NeoLapis')
@@ -98,6 +96,7 @@ def main():
         expect(page).to_have_title('✦ PortaCode / NeoLapis')
         manager()
         skin.uncheck()
+        page.get_by_role('switch', name='claudecode-like-ui', exact=True).check()
         page.locator('#porta-close').click()
         expect(page).to_have_title('PortaCode')
         expect(page.locator('.brand-mark img')).to_be_visible()
@@ -108,15 +107,16 @@ def main():
         before = len(requests)
         send('/config load ' + base + '/neo/')
         expect(page).to_have_title('✦ PortaCode / NeoLapis')
-        assert not any('/classic-ui/' in url for url in requests[before:])
+        page.wait_for_function("document.querySelector('.neo-workspace-bar') !== null")
+        assert not any('/claudecode-like-ui/' in url for url in requests[before:])
         manager()
-        expect(page.get_by_role('switch', name='classic-ui', exact=True)).not_to_be_checked()
+        expect(page.get_by_role('switch', name='claudecode-like-ui', exact=True)).not_to_be_checked()
         expect(page.get_by_role('switch', name='base-ui', exact=True)).to_be_checked()
         page.locator('#porta-close').click()
         send('!console.log("independent skin")')
         expect(page.locator('.tool-output').last).to_contain_text('independent skin')
         send('/config reset')
-        expect(page.locator('.brand-mark img')).to_be_visible()
+        expect(page.locator('.neo-workspace-bar')).to_have_count(1)
 
         send('!await fs.writeFile("demo.txt", "hello"); console.log(await fs.readFile("demo.txt"))')
         expect(page.locator('.tool-output').last).to_contain_text('hello')
@@ -133,7 +133,7 @@ def main():
 
         page.route(base + '/bad/config.json', lambda route: respond(route, {}, status=404))
         page.route(base + '/broken/config.json', lambda route: respond(route, {
-            'apiVersion': 1, 'plugins': ['classic-ui'], 'layout': {'template': 'missing.html', 'view': 'classic'},
+            'apiVersion': 1, 'plugins': ['claudecode-like-ui'], 'layout': {'template': 'missing.html', 'view': 'classic'},
         }))
         page.route(base + '/broken/missing.html', lambda route: respond(route, '<p>No composer</p>', 'text/html'))
         page.route(base + '/mirror/**/plugin.json', lambda route: respond(route, {
@@ -153,7 +153,7 @@ def main():
         manager()
         expect(page.get_by_role('switch', name='js-sandbox', exact=True)).to_be_checked()
         expect(page.get_by_role('switch', name='local-files', exact=True)).not_to_be_checked()
-        expect(page.locator('#porta-dialog')).to_have_css('border-radius', '16px')
+        expect(page.locator('#porta-dialog')).to_have_css('border-radius', '2px')
         assert page.locator('#porta-dialog').evaluate("el => getComputedStyle(el).getPropertyValue('--manager-accent').trim()")
         runtime_switch = page.get_by_role('switch', name='js-sandbox', exact=True)
         portabox = page.get_by_role('switch', name='portabox', exact=True)
@@ -185,11 +185,7 @@ def main():
         portabox.check()
         portabox.uncheck()
         expect(page.locator('#porta-discard')).to_be_hidden()
-        page.get_by_role('switch', name='base-ui', exact=True).uncheck()
-        page.locator('#porta-close').click()
-        expect(page.locator('#porta-result')).to_contain_text('还有插件依赖')
-        page.locator('#porta-discard').click()
-        manager()
+        expect(page.get_by_role('switch', name='base-ui', exact=True)).to_be_disabled()
         load('config', base + '/bad/')
         expect(page.locator('#porta-result')).to_contain_text('HTTP 404')
         theme = page.locator('html').get_attribute('data-theme')
@@ -335,7 +331,7 @@ def main():
         assert requests.count(base + '/public.txt') == count
 
         page.route(base + '/next/config.json', lambda route: respond(route, {
-            'apiVersion': 1, 'plugins': ['classic-ui', 'js-sandbox', 'workspace-tools'], 'runtime': 'js-sandbox',
+            'apiVersion': 1, 'plugins': ['claudecode-like-ui', 'js-sandbox', 'workspace-tools'], 'runtime': 'js-sandbox',
             'workspace': {'id': 'second', 'env': {'MODE': 'demo'}, 'network': {'origins': [base]}},
             'layout': {'template': '../plugins/base-ui/template.html', 'view': 'classic',
                        'inserts': [{'template': 'banner.html', 'selector': '#composer-form', 'position': 'before'}]},
@@ -384,11 +380,11 @@ def main():
         page.set_viewport_size({'width': 390, 'height': 820})
         expect(page.locator('#session-sidebar')).to_be_hidden()
         page.locator('#btn-show-sidebar').click()
-        page.locator('#session-navigation').get_by_role('button', name='My second conversation').click()
+        page.locator('#session-navigation').get_by_role('button', name='My second conversation', exact=True).click()
         note('Separate conversation')
         expect(page.locator('#session-sidebar')).to_be_hidden()
         page.set_viewport_size({'width': 1280, 'height': 720})
-        page.locator('#session-navigation').get_by_role('button', name='List the files').click()
+        page.locator('#session-navigation').get_by_role('button', name='List the files', exact=True).click()
         note('The workspace contains demo.txt.')
         expect(fetch_cards.first).to_be_visible()
         send('/new')
@@ -420,7 +416,7 @@ def main():
         team_base = base.replace('127.0.0.1', 'localhost')
         team_repo = team_base + '/groups/tools/portacode/-/raw/release%2Fv1/'
         page.route(team_repo + 'config.json', lambda route: respond(route, {
-            'apiVersion': 1, 'plugins': ['classic-ui', 'js-sandbox', './plugin.json'], 'runtime': 'js-sandbox',
+            'apiVersion': 1, 'plugins': ['claudecode-like-ui', 'js-sandbox', './plugin.json'], 'runtime': 'js-sandbox',
         }))
         page.route(team_repo + 'plugin.json', lambda route: respond(route, {
             'id': 'team-tools', 'version': '1.0.0', 'apiVersion': 1, 'entry': './index.js',
@@ -505,8 +501,8 @@ def main():
         if use_xterm:
             expect(terminal_output).to_be_visible(timeout=10000)
         else:
-            expect(terminal_output).to_contain_text('已切换为纯文本终端')
-        expect(terminal.locator('[data-terminal-renderer]')).to_have_text('xterm.js' if use_xterm else '纯文本模式')
+            expect(terminal_input).to_be_visible()
+        expect(terminal).not_to_contain_text('xterm.js')
         expect(terminal_input).to_be_focused()
         expect(terminal.locator('textarea:not(.xterm-helper-textarea)')).to_have_count(0)
 
@@ -557,6 +553,139 @@ def main():
         expect(terminal_output).not_to_contain_text('terminal output hello')
         terminal.get_by_role('button', name='关闭').click()
         expect(page.locator('#transcript')).not_to_contain_text('terminal output hello')
+
+        send('!await fs.createDirectory("docs/nested"); await fs.writeFile("docs/README.md", "# Workspace docs\\noriginal text"); await fs.writeFile("docs/nested/note.txt", "nested note"); await fs.writeFile("docs/sample.box", "box data"); await fs.writeBytes("docs/pixel.png", Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/X9sAAAAASUVORK5CYII="), c => c.charCodeAt(0))); console.log("files seeded")')
+        expect(page.locator('.tool-output').last).to_contain_text('files seeded')
+        expect(page.locator('#prompt-input')).to_be_enabled()
+        page.route(re.compile(r'^https://esm\.sh/jszip@3\.10\.1\?bundle$'), lambda route: route.fulfill(
+            status=200, content_type='application/javascript', headers={'Access-Control-Allow-Origin': '*'},
+            body='''export default class JSZip {
+              constructor(){ this.entries=[] }
+              file(name){ this.entries.push(name); return this }
+              folder(name){ this.entries.push(name + "/"); return this }
+              async generateAsync(){ return new Uint8Array([80,75,3,4,...new TextEncoder().encode(this.entries.join("\\n"))]) }
+            }'''))
+        handler_url = base + '/test-handler/'
+        page.route(handler_url + 'plugin.json', lambda route: respond(route, {
+            'id': 'file-preview-test', 'version': '1.0.0', 'apiVersion': 1, 'entry': './index.js',
+            'dependencies': ['environment-files'],
+        }))
+        page.route(handler_url + 'index.js', lambda route: respond(route, '''export function activate(api) {
+          api.afterMount(() => {
+            const remove = api.service('environment-files/v1').registerHandler('box', {
+              preview(file){ return `<strong class="box-preview" onclick="alert(1)">${file.name}</strong><script>window.filePreviewExecuted=true</script>` },
+              edit(file){ return `<textarea data-box-editor aria-label="编辑 ${file.name}">${file.name}</textarea>` },
+              async save(container,file){ await file.writeText(container.querySelector('[data-box-editor]').value) }
+            });
+            api.cleanup(remove);
+          });
+        }''', 'application/javascript'))
+        send('/plugin load environment-files')
+        expect(page.locator('#btn-send')).to_be_enabled()
+        files_toggle = page.get_by_role('button', name='文件')
+        expect(files_toggle).to_be_visible()
+        send('/plugin load ' + handler_url)
+        expect(page.locator('#btn-send')).to_be_enabled()
+        files_toggle.click()
+        file_view = page.locator('[data-files-view]')
+        assert file_view.count() == 1, page.locator('.app-shell').inner_html()
+        expect(file_view).to_be_visible()
+        expect(page.locator('#transcript')).to_be_hidden()
+        expect(page.locator('.composer-dock')).to_be_hidden()
+        file_list = file_view.locator('[data-files-list]')
+        expect(file_list.get_by_role('listitem').filter(has_text='docs')).to_be_visible()
+        file_list.locator('.environment-files-entry-main').filter(has_text='docs').dispatch_event('click')
+        expect(file_view.locator('[data-files-breadcrumbs]')).to_contain_text('docs')
+        expect(file_view.locator('[data-files-status]')).to_contain_text('3 个文件')
+        expect(file_list.get_by_role('button', name='..', exact=True)).to_have_count(0)
+        file_view.locator('[data-files-show-hidden]').click()
+        expect(file_list.get_by_role('button', name='..', exact=True)).to_be_visible()
+        file_list.locator('.environment-files-entry-main').filter(has_text='README.md').dispatch_event('click')
+        preview_body = file_view.locator('[data-preview-body]')
+        expect(file_view.locator('[data-files-status]')).to_contain_text('已打开 README.md')
+        expect(preview_body).to_contain_text('Workspace docs')
+        file_view.locator('[data-preview-edit]').dispatch_event('click')
+        editor = file_view.get_by_role('textbox', name='编辑 README.md')
+        expect(editor).to_be_visible()
+        expect(file_view.locator('[data-preview-save]')).to_be_visible()
+        page.wait_for_function("document.querySelector('[data-preview-save]').onclick !== null")
+        editor.evaluate("(el, value) => { el.value = value; el.dispatchEvent(new Event('input', { bubbles: true })); }", '# Workspace docs\nchanged text')
+        file_view.locator('[data-preview-save]').click()
+        expect(file_view.locator('[data-files-status]')).to_contain_text('已保存 README.md')
+        expect(editor).to_have_value('# Workspace docs\nchanged text')
+        file_view.locator('[data-preview-close]').dispatch_event('click')
+        file_list.locator('.environment-files-entry-main').filter(has_text='README.md').dispatch_event('click')
+        expect(preview_body).to_contain_text('changed text')
+        file_view.locator('[data-preview-close]').dispatch_event('click')
+        file_list.locator('.environment-files-entry-main').filter(has_text='sample.box').dispatch_event('click')
+        expect(file_view.locator('.box-preview')).to_be_visible()
+        assert page.evaluate('window.filePreviewExecuted !== true')
+        expect(file_view.locator('.box-preview')).not_to_have_attribute('onclick', re.compile('.+'))
+        file_view.locator('[data-preview-edit]').click()
+        box_editor = file_view.get_by_role('textbox', name='编辑 sample.box')
+        expect(box_editor).to_be_visible()
+        page.wait_for_function("document.querySelector('[data-preview-save]').onclick !== null")
+        box_editor.evaluate("(el, value) => { el.value = value; el.dispatchEvent(new Event('input', { bubbles: true })); }", 'edited box')
+        file_view.locator('[data-preview-save]').click()
+        expect(preview_body).to_contain_text('edited box')
+        file_view.locator('[data-preview-close]').dispatch_event('click')
+        file_list.locator('.environment-files-entry-main').filter(has_text='pixel.png').dispatch_event('click')
+        expect(preview_body.locator('img')).to_be_visible()
+        file_view.locator('[data-files-breadcrumbs]').get_by_role('button', name='workspace').dispatch_event('click')
+        docs_entry = file_list.get_by_role('listitem').filter(has_text='docs')
+        docs_entry.locator('summary').click()
+        docs_entry.get_by_role('button', name='压缩').click()
+        operation = page.locator('[data-files-operation]')
+        operation.locator('[data-operation-value]').fill('docs.zip')
+        operation.locator('button[type=submit]').click()
+        file_view.locator('[data-files-breadcrumbs]').get_by_role('button', name='workspace').dispatch_event('click')
+        zip_entry = file_list.get_by_role('listitem').filter(has_text='docs.zip')
+        expect(zip_entry).to_be_visible()
+        with page.expect_download() as zip_download:
+            zip_entry.get_by_role('button', name='docs.zip').click()
+        assert zip_download.value.suggested_filename == 'docs.zip'
+        page.evaluate("Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true })")
+        box_entry = file_list.get_by_role('listitem').filter(has_text='sample.box')
+        box_entry.locator('summary').click()
+        with page.expect_download() as save_download:
+            box_entry.get_by_role('button', name='保存', exact=True).click()
+        assert save_download.value.suggested_filename == 'sample.box'
+        box_entry = file_list.get_by_role('listitem').filter(has_text='sample.box')
+        box_entry.locator('summary').click()
+        box_entry.get_by_role('button', name='重命名').click()
+        operation.locator('[data-operation-value]').fill('renamed.box')
+        operation.locator('button[type=submit]').click()
+        expect(file_list.get_by_role('listitem').filter(has_text='renamed.box')).to_be_visible()
+        renamed = file_list.get_by_role('listitem').filter(has_text='renamed.box')
+        renamed.locator('summary').click()
+        renamed.get_by_role('button', name='复制').click()
+        expect(operation.locator('[data-operation-value]')).to_have_value('/workspace/docs/renamed.box.copy')
+        operation.locator('button[type=submit]').click()
+        expect(file_list.get_by_role('listitem').filter(has_text='renamed.box.copy')).to_be_visible()
+        renamed_copy = file_list.get_by_role('listitem').filter(has_text='renamed.box.copy')
+        renamed_copy.locator('summary').click()
+        renamed_copy.get_by_role('button', name='移动').click()
+        operation.locator('[data-operation-value]').fill('/workspace/docs/nested/moved.box')
+        operation.locator('button[type=submit]').click()
+        file_list.locator('.environment-files-entry-main').filter(has_text='nested').dispatch_event('click')
+        expect(file_list.get_by_role('listitem').filter(has_text='moved.box')).to_be_visible()
+        moved = file_list.get_by_role('listitem').filter(has_text='moved.box')
+        moved.locator('summary').click()
+        moved.get_by_role('button', name='删除').click()
+        expect(file_list.get_by_role('listitem')).not_to_contain_text('moved.box')
+        file_view.locator('[data-files-path]').fill('/workspace/docs/nested')
+        file_view.locator('[data-files-path]').press('Enter')
+        expect(file_view.locator('[data-files-path]')).to_have_value('/workspace/docs/nested')
+        file_list.locator('.environment-files-entry-main').filter(has_text='..').dispatch_event('click')
+        expect(file_view.locator('[data-files-path]')).to_have_value('/workspace/docs')
+        files_toggle.click()
+        expect(page.locator('#transcript')).to_be_visible()
+        expect(page.locator('.composer-dock')).to_be_visible()
+        send('/plugin unload file-preview-test')
+        expect(page.locator('#btn-send')).to_be_enabled()
+        send('/plugin unload environment-files')
+        expect(page.locator('#btn-send')).to_be_enabled()
+        expect(page.get_by_role('button', name='文件')).to_have_count(0)
         if os.environ.get('PORTACODE_TEST_ALPINE'):
             page.on('requestfailed', lambda req: print('Alpine request failed:', req.url, req.failure, flush=True))
             send('!await fs.writeFile("nested/source.txt", "updated text"); console.log("ready for Alpine")')

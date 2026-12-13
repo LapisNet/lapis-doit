@@ -7,17 +7,26 @@ export async function activate(api) {
   let open;
   api.registerCommand('/terminal', '打开沙盒终端', () => open());
   await api.addStyle('./styles.css');
-  await api.addTemplate({ slot: 'header', html: '<button type="button" class="icon-btn" data-terminal-open aria-haspopup="dialog">❯_ 终端</button>' });
+  await api.addTemplate({ slot: 'header', html: '<button type="button" class="icon-btn" data-terminal-open aria-expanded="false">❯_ 终端</button>' });
+  await api.addTemplate({ slot: 'settings', html: `<fieldset><legend>沙盒终端</legend>
+    <label class="checkbox-row"><input type="checkbox" data-terminal-floating>使用可拖动的小窗（立即生效）</label>
+    <label class="checkbox-row"><input type="checkbox" data-terminal-black>铺满时使用仿真黑色终端（默认跟随界面主题）</label>
+  </fieldset>` });
   await api.addTemplate({ path: './panel.html' });
 
   api.afterMount((root) => {
     const panel = root.querySelector('.sandbox-terminal');
+    const chat = root.querySelector('#transcript');
+    const composer = root.querySelector('.composer-dock');
+    const toggle = root.querySelector('[data-terminal-open]');
+    const floating = root.querySelector('[data-terminal-floating]');
+    const black = root.querySelector('[data-terminal-black]');
+    if (chat) chat.after(panel);
     const $ = (selector) => panel.querySelector(selector);
     const input = $('[data-terminal-input]');
     const inputLine = $('[data-terminal-line]');
     const log = $('[data-terminal-output]');
     const screen = $('[data-terminal-screen]');
-    const rendererLabel = $('[data-terminal-renderer]');
     const stop = $('[data-terminal-stop]');
     const runButton = $('[data-terminal-run]');
     const example = $('[data-terminal-example]');
@@ -41,7 +50,14 @@ export async function activate(api) {
       while (log.childElementCount > HISTORY_LIMIT * 4) log.firstElementChild.remove();
       log.parentElement.scrollTop = log.parentElement.scrollHeight;
     };
-    const focus = () => { if (display) display.focus(); else if (!inputLine.hidden) input.focus(); };
+    const focus = () => {
+      if (display) display.focus();
+      else if (!inputLine.hidden) input.focus();
+      else $('[data-terminal-close]').focus();
+    };
+    const refocus = () => {
+      if (panel.open && (panel.contains(document.activeElement) || document.activeElement === document.body)) focus();
+    };
     const repaint = () => display?.edit(runtime && !running ? {
       prompt, before: command.slice(0, caret).join(''), after: command.slice(caret).join(''),
     } : null);
@@ -83,7 +99,7 @@ export async function activate(api) {
       repaint();
     };
     const terminalKey = (event) => {
-      if (event.key === 'Escape') { panel.close(); return true; }
+      if (event.key === 'Escape') { close(); return true; }
       if (event.ctrlKey && !event.altKey && !event.metaKey) {
         const key = event.key.toLowerCase();
         if (key === 'l') { clear(); return true; }
@@ -110,32 +126,98 @@ export async function activate(api) {
       repaint();
       return true;
     };
+    const header = $('header');
+    const mode = $('[data-terminal-mode]');
+    let drag, position;
+    const docked = () => !!chat && !api.settings().terminalFloating;
+    const place = (x, y) => {
+      const left = Math.max(0, Math.min(x, window.innerWidth - panel.offsetWidth));
+      const top = Math.max(0, Math.min(y, window.innerHeight - panel.offsetHeight));
+      position = { left, top };
+      Object.assign(panel.style, { margin: '0', inset: `${top}px auto auto ${left}px` });
+    };
+    const clamp = () => {
+      if (panel.open && !docked() && position) place(position.left, position.top);
+    };
+    on(header, 'pointerdown', (event) => {
+      if (docked() || !event.isPrimary || event.button !== 0 || event.target.closest('button')) return;
+      const rect = panel.getBoundingClientRect();
+      drag = { id: event.pointerId, x: event.clientX - rect.left, y: event.clientY - rect.top };
+      header.setPointerCapture(event.pointerId);
+    });
+    on(header, 'pointermove', (event) => {
+      if (drag?.id === event.pointerId) place(event.clientX - drag.x, event.clientY - drag.y);
+    });
+    on(header, 'lostpointercapture', () => { drag = null; });
+    on(window, 'resize', clamp);
+    const updateTheme = () => {
+      const forceBlack = !!api.settings().terminalBlack;
+      if (black) black.checked = forceBlack;
+      panel.classList.toggle('follow-theme', docked() && !forceBlack);
+      display?.updateTheme();
+    };
+    const themeObserver = new MutationObserver(updateTheme);
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-skin'] });
+    api.cleanup(() => themeObserver.disconnect());
+    const layout = () => {
+      const full = docked();
+      const active = panel.open && full;
+      if (active) api.notify('base-ui:panel', 'terminal');
+      panel.classList.toggle('is-docked', full);
+      updateTheme();
+      chat?.classList.toggle('terminal-covered', active);
+      composer?.classList.toggle('terminal-covered', active);
+      if (full) {
+        panel.style.removeProperty('inset');
+        panel.style.removeProperty('margin');
+      } else clamp();
+      if (floating) { floating.checked = !full; floating.disabled = !chat; }
+      mode.hidden = !chat;
+      mode.textContent = full ? '小窗' : '铺满';
+      if (toggle) {
+        toggle.setAttribute('aria-expanded', String(panel.open));
+        toggle.textContent = active ? (chat.querySelector('.tool-approval') ? '返回聊天 · 待确认' : '返回聊天') : '❯_ 终端';
+      }
+    };
+    const close = () => {
+      panel.close();
+      layout();
+      chat?.querySelector('.tool-approval')?.scrollIntoView({ block: 'nearest' });
+    };
+    api.on('base-ui:panel', (name) => {
+      if (name !== 'terminal' && panel.open && docked()) close();
+    });
+    api.on('settings', layout);
+    api.on('tool:approval', layout);
+    on(floating, 'change', () => api.updateSettings({ terminalFloating: floating.checked }));
+    on(black, 'change', () => api.updateSettings({ terminalBlack: black.checked }));
+    on(mode, 'click', () => { api.updateSettings({ terminalFloating: docked() }); focus(); });
+    layout();
     open = () => {
-      if (!panel.open) panel.showModal();
+      if (!panel.open) panel.show();
+      layout();
       focus();
       displayLoading ||= createDisplay(screen, api.signal, { onText: insert, onKey: terminalKey }).then((renderer) => {
         if (api.signal.aborted) return;
         display = renderer;
-        rendererLabel.textContent = 'xterm.js';
         log.parentElement.hidden = true;
         log.replaceChildren();
         for (const entry of scrollback) display.write(...entry);
         controls();
-        if (panel.open) focus();
+        refocus();
       }).catch(() => {
         if (api.signal.aborted) return;
-        rendererLabel.textContent = '纯文本模式';
-        add('xterm.js 加载失败，已切换为纯文本终端。', 'meta');
         inputLine.hidden = !runtime;
         controls();
-        if (panel.open) focus();
+        refocus();
       });
     };
-    on(root.querySelector('[data-terminal-open]'), 'click', open);
-    on($('[data-terminal-close]'), 'click', () => panel.close());
+    on(toggle, 'click', () => panel.open ? close() : open());
+    on($('[data-terminal-close]'), 'click', close);
     on($('[data-terminal-clear]'), 'click', clear);
     on(stop, 'click', abort);
     on(panel, 'keydown', (event) => {
+      if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) { event.preventDefault(); close(); }
       if (event.ctrlKey && event.key.toLowerCase() === 'l') { event.preventDefault(); clear(); }
       if (running && event.ctrlKey && event.key.toLowerCase() === 'c' && !display?.hasSelection() && !String(window.getSelection())) {
         event.preventDefault();
@@ -182,7 +264,7 @@ export async function activate(api) {
       } finally {
         running = null;
         controls();
-        if (panel.open) focus();
+        refocus();
       }
     }
     on(runButton, 'click', run);

@@ -1,6 +1,6 @@
 {
   "apiVersion": 1,
-  "plugins": ["base-ui", "classic-ui", "js-sandbox", "workspace-tools", "web-fetch", "provider-openai", "provider-anthropic", "mcp"],
+  "plugins": ["base-ui", "neolapis-ui", "js-sandbox", "workspace-tools", "web-fetch", "provider-openai", "provider-anthropic", "mcp"],
   "runtime": "js-sandbox",
   "workspace": { "id": "default", "env": {}, "network": { "origins": [] } },
   "providers": [
