@@ -1,0 +1,8 @@
+{
+  "id": "context-manager",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "./index.js",
+  "dependencies": ["base-ui"],
+  "capabilities": ["context", "commands", "ui"]
+}

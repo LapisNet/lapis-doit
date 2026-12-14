@@ -133,9 +133,9 @@ export class PluginHost {
         const api = {
           ...shared, id: manifest.id, options, signal: controller.signal,
           asset, read: (path, type = 'text') => read(asset(path), type),
-          registerCommand: (name, desc, run) => {
+          registerCommand: (name, desc, run, options = {}) => {
             if (!/^\/[a-z][\w-]*$/.test(name) || ['/config', '/plugin'].includes(name)) throw new Error(`无效或保留的命令：${name}`);
-            return register('commands', name, { desc, run });
+            return register('commands', name, { desc, run, ...options });
           },
           registerProvider: (id, adapter) => register('providers', id, adapter),
           registerRuntime: (id, runtime) => {

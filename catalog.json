@@ -14,6 +14,8 @@
     "local-files": "./plugins/local-files/plugin.json",
     "provider-openai": "./plugins/provider-openai/plugin.json",
     "provider-anthropic": "./plugins/provider-anthropic/plugin.json",
-    "mcp": "./plugins/mcp/plugin.json"
+    "mcp": "./plugins/mcp/plugin.json",
+    "context-manager": "./plugins/context-manager/plugin.json",
+    "ask-user": "./plugins/ask-user/plugin.json"
   }
 }

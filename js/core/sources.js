@@ -110,11 +110,18 @@ export function parseConfig(value) {
   if (value.settings && (typeof value.settings !== 'object' || Array.isArray(value.settings))) throw new Error('无效的 settings');
   const limit = value.settings?.maxToolCalls;
   if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0)) throw new Error('settings.maxToolCalls 必须是非负整数');
+  if (value.settings?.permissionMode !== undefined && !['allow', 'ask'].includes(value.settings.permissionMode)) {
+    throw new Error('settings.permissionMode 必须是 allow 或 ask');
+  }
+  const contextWindow = value.settings?.contextWindow;
+  if (contextWindow !== undefined && (!Number.isSafeInteger(contextWindow) || contextWindow <= 0)) {
+    throw new Error('settings.contextWindow 必须是正整数');
+  }
   if (value.runtime != null && typeof value.runtime !== 'string') throw new Error('无效的 runtime');
   if (value.layout != null && (!value.layout || typeof value.layout !== 'object' || typeof value.layout.template !== 'string')) throw new Error('layout.template 必须是 URL');
   if (value.providers != null && (!Array.isArray(value.providers) || value.providers.some((p) =>
     !p || typeof p.id !== 'string' || typeof p.provider !== 'string' || typeof p.baseUrl !== 'string' || !httpUrl(p.baseUrl)))) throw new Error('无效的 providers');
   const settings = Object.fromEntries(Object.entries(value.settings || {}).filter(([key]) =>
-    ['provider', 'baseUrl', 'model', 'theme', 'reasoningEffort', 'mcpUrl', 'portaboxUrl', 'maxToolCalls'].includes(key)));
+    ['provider', 'baseUrl', 'model', 'theme', 'reasoningEffort', 'mcpUrl', 'portaboxUrl', 'maxToolCalls', 'permissionMode', 'contextWindow'].includes(key)));
   return { ...value, settings, workspace, plugins };
 }

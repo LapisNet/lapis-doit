@@ -127,6 +127,7 @@ html, body {
   margin: 0;
   padding: 0;
   height: 100%;
+  overflow: hidden;
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
@@ -145,16 +146,21 @@ html, body {
 .app-shell {
   display: grid;
   grid-template-columns: minmax(200px, 235px) minmax(0, 1fr);
+  height: 100vh;
   height: 100dvh;
+  min-height: 0;
   width: 100%;
+  overflow: hidden;
   background: var(--bg);
 }
 
 .conversation-pane {
   display: flex;
   flex-direction: column;
+  height: 100%;
   min-height: 0;
   min-width: 0;
+  overflow: hidden;
 }
 
 .session-sidebar {
@@ -205,6 +211,7 @@ html, body {
 /* ---------------- Top Header ---------------- */
 
 .topbar {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -315,8 +322,11 @@ html, body {
 /* ---------------- Main Transcript ---------------- */
 
 .transcript {
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 22px 16px 32px;
   display: flex;
   flex-direction: column;
@@ -672,6 +682,9 @@ html, body {
 /* ---------------- Floating Composer Dock ---------------- */
 
 .composer-dock {
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 4;
   padding: 6px 14px 12px;
   background: linear-gradient(180deg, transparent 0%, var(--bg) 28%);
 }
@@ -861,6 +874,7 @@ html, body {
   border-color: var(--accent);
 }
 
+.permission-bar,
 .effort-bar {
   display: inline-flex;
   align-items: center;
@@ -871,6 +885,7 @@ html, body {
   gap: 2px;
 }
 
+.permission-label,
 .effort-label {
   font-size: 11px;
   color: var(--text-muted);
@@ -878,6 +893,7 @@ html, body {
   user-select: none;
 }
 
+.permission-btn,
 .effort-btn {
   background: transparent;
   border: none;
@@ -890,14 +906,38 @@ html, body {
   transition: background-color 0.18s ease, color 0.18s ease, transform 0.12s ease;
 }
 
+.permission-btn:hover,
 .effort-btn:hover { color: var(--text); }
+.permission-btn:active,
 .effort-btn:active { transform: scale(0.93); }
 
+.permission-btn.active,
 .effort-btn.active {
   background: var(--accent);
   color: var(--accent-ink);
   font-weight: 600;
 }
+
+.user-prompt-dialog [data-prompt-options] { align-items: stretch; }
+.user-prompt-dialog [data-prompt-options] button { flex: 1 1 140px; text-align: left; }
+.user-prompt-dialog textarea { width: 100%; min-width: 0; resize: vertical; }
+.user-prompt-dialog [data-prompt-status] { margin: 0; min-height: 1em; font-size: 12px; color: var(--red); }
+.prompt-questions { display: flex; flex-direction: column; gap: 10px; }
+.prompt-question {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+}
+.prompt-question-text { margin: 0; font-weight: 600; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.prompt-question-options { display: flex; flex-direction: column; gap: 4px; }
+.prompt-choice { cursor: pointer; }
+.prompt-question textarea { width: 100%; min-width: 0; resize: vertical; }
+
+
 
 .btn-send {
   width: 34px;
@@ -987,6 +1027,7 @@ html, body {
   padding: 0;
   width: min(600px, calc(100vw - 16px));
   max-width: calc(100vw - 16px);
+  max-height: 90vh;
   max-height: 90dvh;
   overflow: hidden;
   margin: auto;
@@ -998,6 +1039,8 @@ html, body {
 #sessions-dialog .row-actions button { padding-inline: 10px; white-space: nowrap; }
 
 .settings-dialog[open] {
+  display: flex;
+  flex-direction: column;
   animation: dialogSpring 0.28s var(--ease-spring) both;
 }
 
@@ -1012,8 +1055,11 @@ html, body {
 .settings-form {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
   width: 100%;
   max-width: 100%;
+  max-height: 90vh;
   max-height: 90dvh;
   overflow: hidden;
 }
@@ -1040,13 +1086,17 @@ html, body {
 }
 
 .dialog-body {
+  flex: 1 1 auto;
   padding: 14px 16px;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 12px;
   min-width: 0;
+  min-height: 0;
 }
 
 fieldset {
@@ -1086,6 +1136,7 @@ label {
 label input[type="text"],
 label input[type="url"],
 label input[type="password"],
+label input[type="number"],
 label textarea,
 label select {
   width: 100%;
@@ -1168,14 +1219,20 @@ label textarea:focus, label input:focus, label select:focus {
   .settings-dialog {
     width: calc(100vw - 12px);
     max-width: calc(100vw - 12px);
+    max-height: 92vh;
     max-height: 92dvh;
     border-radius: 14px;
+  }
+  .settings-form {
+    max-height: 92vh;
+    max-height: 92dvh;
   }
   .dialog-body { padding: 10px; }
   fieldset { padding: 8px 10px; }
   label input[type="text"],
   label input[type="url"],
   label input[type="password"],
+  label input[type="number"],
   label select {
     font-size: 14px;
   }

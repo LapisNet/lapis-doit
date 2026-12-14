@@ -110,6 +110,11 @@ export function createAgent(api) {
       }));
     },
     async clear() { await changeSessions(() => { current().messages = []; }); },
+    async replaceHistory(messages) {
+      if (!Array.isArray(messages) || !messages.every(validMessage)) throw new Error('会话消息格式无效');
+      await changeSessions(() => { current().messages = structuredClone(messages); });
+      api.notify('history:changed');
+    },
     async localTool({ name, input, summary, run, output }) {
       return this.task(async () => {
         const entry = { role: 'local_tool', name, input, summary, status: 'interrupted', content: '执行未完成' };
@@ -128,6 +133,13 @@ export function createAgent(api) {
       let used = 0;
       const provider = api.provider(settings.provider);
       if (!provider || !settings.baseUrl || !settings.model) throw new Error('请先配置可用的模型提供商、API 地址和模型名');
+      const permissionMode = () => {
+        const currentSettings = api.settings();
+        if (currentSettings.permissionMode === 'allow' || currentSettings.permissionMode === 'ask') return currentSettings.permissionMode;
+        return currentSettings.autoApprove ? 'allow' : 'ask';
+      };
+      const systemPrompt = `You are PortaCode, a browser-native coding assistant. Inspect existing files before editing. Use the tools available in this workspace. ${api.runtime()?.instructions || ''}`;
+      let contextNotified = false;
       controller = new AbortController();
       const { signal } = controller;
       try {
@@ -144,11 +156,22 @@ export function createAgent(api) {
           signal.throwIfAborted();
           const tools = listTools();
           const output = view.assistant?.() || nullView;
+          const visible = messages.filter((message) => message.role !== 'local_tool');
+          const context = api.service?.('context-manager/v1');
+          let requestMessages = visible;
+          if (context?.prepare) {
+            const managed = await context.prepare(visible, { settings, systemPrompt, tools: [...tools.values()].map((t) => t.schema), signal });
+            requestMessages = Array.isArray(managed) ? managed : managed?.messages ?? visible;
+            if (!contextNotified && managed?.compacted) {
+              contextNotified = true;
+              view.note?.('上下文接近上限，已自动压缩较早消息后继续。可使用 /compact 手动压缩。');
+            }
+          }
           let reply;
           try {
             reply = await provider.streamChat({
-              settings, messages: messages.filter((message) => message.role !== 'local_tool'), signal, tools: [...tools.values()].map((t) => t.schema),
-              systemPrompt: `You are PortaCode, a browser-native coding assistant. Inspect existing files before editing. Use the tools available in this workspace. ${api.runtime()?.instructions || ''}`,
+              settings, messages: requestMessages, signal, tools: [...tools.values()].map((t) => t.schema),
+              systemPrompt,
               onThinking: (_, full) => output.thinking(full), onDelta: (_, full) => output.delta(full),
             });
           } finally { output.finish(); }
@@ -177,7 +200,7 @@ export function createAgent(api) {
               if (used >= limit) throw new Error(`本轮工具调用已达上限（${limit} 次），未执行。`);
               used++;
               if (!tool) throw new Error(`未知工具：${name}`);
-              if (tool.approval && !api.settings().autoApprove && !await card?.approve?.(args, signal)) throw new Error('User denied permission to run this tool.');
+              if (tool.approval && permissionMode() !== 'allow' && !await card?.approve?.(args, signal)) throw new Error('User denied permission to run this tool.');
               signal.throwIfAborted();
               const value = await tool.run(args, { signal });
               result = typeof value === 'string' ? value : JSON.stringify(value) ?? '';

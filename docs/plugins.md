@@ -90,7 +90,7 @@ export async function activate(api) {
 
 清单声明 `"dependencies": ["base-ui"]`。宿主强制加载 `base-ui`，提供模板、基础 CSS、聊天交互和 `base-ui/v1` 服务。主题可以在 `activate` 时注册外观，只有选中的主题才会执行 `apply(root)`。优先级高者生效，同级后注册者生效。`claudecode-like-ui` 的优先级是 `-1`，默认主题 NeoLapis 使用 `0`。
 
-插件可通过 `api.service('base-ui/v1').dialog({ title, message, actions })` 显示继承当前主题的原生对话框。每个 action 可设 `{ label, value, primary }`；Promise 在选择后返回 `value`，Esc 或关闭时返回 `null`。该方法在界面挂载后可用。
+插件可通过 `api.service('base-ui/v1').dialog({ title, message, actions })` 显示继承当前主题的原生对话框。每个 action 可设 `{ label, value, primary }`；Promise 在选择后返回 `value`，Esc 或关闭时返回 `null`。`base-ui/v1.prompt({ title, message, options, multiple, placeholder, signal })` 显示带可选项和自由输入框的提问对话框；`multiple: true` 时返回选项/输入数组，否则返回字符串。传入 `questions: [{ question, options, multiple, placeholder }]` 可显示多题表单并返回答案数组（多选题为数组）。取消、Esc 或 `signal` 中止时返回 `null`。这些方法在界面挂载后可用。
 
 ```js
 export function activate(api) {
@@ -177,7 +177,7 @@ await api.addStyle('./panel.css');
 
 ### 命令、服务与事件
 
-- `api.registerCommand('/name', '说明', async (args) => '返回文本')`：经典界面按空白拆分参数，命令需以 `/` 加小写字母开头。`/config` 和 `/plugin` 保留；避免与界面已有的 `/help`、`/new`、`/sessions`、`/clear`、`/settings`、`/theme` 冲突。`api.commands()` 返回插件命令条目迭代器。
+- `api.registerCommand('/name', '说明', async (args, context) => '返回文本', options?)`：经典界面按空白拆分参数，命令需以 `/` 加小写字母开头。`context.view` 提供基础界面的 `busy`、`note`、`user`、`assistant`、`tool` 渲染回调。`/config` 和 `/plugin` 保留；避免与界面已有的 `/help`、`/new`、`/sessions`、`/clear`、`/settings`、`/theme`、`/compact`、`/continue` 冲突。命令默认在 `api.agent.task()` 中执行；需要直接调用 `api.agent.submit()` 渲染生成过程的命令可传 `{ managesTask: true }`。`api.commands()` 返回插件命令条目迭代器。
 - `api.registerService(name, service)` / `api.service(name)`：同一运行实例内共享 JS 对象，可以公开同步或异步方法。服务名与插件 ID 独立，不自动校验方法签名。
 - 启用 `environment-files` 后，`api.service('environment-files/v1')` 提供 `registerHandler(extension, handler)`、`open(path?)` 和 `extensions()`。文件处理器的 `preview(file)`、可选 `edit(file)` 与 `save(container, file)` 契约见 [README 文件预览处理器](../README.md#文件预览处理器)。处理器返回的 HTML 经过标签、属性白名单过滤。
 - `api.notify(name, detail)` / `api.on(name, handler)`：发布与订阅，处理函数直接收到 `detail`。宿主不等待异步监听器。自定义事件建议加插件前缀。
@@ -187,6 +187,7 @@ await api.addStyle('./panel.css');
 | `mounted` | 页面已接入 DOM |
 | `settings` | 更新后的有效设置 |
 | `sessions:changed` | 会话列表、标题或当前会话发生变化，可重新查询 `api.agent.sessions()` |
+| `history:changed` | 当前会话的 `messages` 被压缩或整体替换，界面应重新渲染历史 |
 | `tool:approval` | 基础界面显示或关闭工具审批，值为布尔值 |
 | `base-ui:panel` | 主面板切换为 `chat`、`files` 或 `terminal`，其他占用聊天区域的面板应收起 |
 | `local-files:directory` | 本机目录显示名称或未选择提示 |
@@ -219,7 +220,7 @@ api.registerTool({
 });
 ```
 
-`schema.function.name` 是模型看到的名称。`run` 可返回字符串或可 JSON 序列化的值；失败时抛异常。写文件、执行代码、联网等有副作用的工具应设 `approval: true` 并向异步操作传递 `signal`。`api.registerToolSource(name, () => tools)` 注册同步返回工具数组的动态来源，适用于 MCP。不要在每轮模型请求时重复注册工具。
+`schema.function.name` 是模型看到的名称。`run` 可返回字符串或可 JSON 序列化的值；失败时抛异常。写文件、执行代码、联网等有副作用的工具应设 `approval: true` 并向异步操作传递 `signal`；权限为「默认许可」时不弹审批框，「需要审批」时显示确认框。需要向用户提问的工具可调用 `api.service('base-ui/v1').prompt()`（参考 `plugins/ask-user`）。`api.registerToolSource(name, () => tools)` 注册同步返回工具数组的动态来源，适用于 MCP。不要在每轮模型请求时重复注册工具。
 
 ### 提供商、执行环境和会话
 
@@ -230,7 +231,8 @@ api.registerTool({
 - 内置运行时提供 `label`、`language`、`example`、`instructions`、`run(code, { signal })` 和共享工作区接口 `readFile(path)`、`writeFile(path, content)`、`readBytes(path)`、`writeBytes(path, bytes)`、`fileSize(path)`、`listFiles(dir)`、`listDirectory(path)`、`createDirectory(path)`、`deleteDirectory(path)`、`deleteFile(path)`、`sync()`。路径限制在 `/workspace` 内。PortaBox 在命令前复制工作区，在返回结果前同步普通文件和目录的变化；发现并发文件修改时会报告冲突。
 - `run` 返回 `{ stdout, stderr, exitCode }`。`workspace-tools` 按 `language === 'shell'` 选择 `bash`，其他情况使用 `run_js`。其他语言应配套注册对应工具。
 - `api.store`：工作区底层持久化存储，提供 `readFile`、`writeFile`、`deleteFile`、`listAllFiles`、`exportAllEntries`。
-- `api.agent`：`sessions()`、`history(id?)` 查询会话；`importSessions([messages, ...])` 批量新建会话并返回 ID 数组，不切换会话；`newSession()`、`selectSession(id)`、`renameSession(id, name)`、`deleteSession(id)`、`clear()` 管理会话；`submit(text, view)`、`stop()` 控制生成。基础界面的插件命令已在 `agent.task()` 中执行，不能再嵌套调用会获取任务锁的操作；会话切换可由独立按钮触发。自定义视图可参考 [基础界面](../plugins/base-ui/index.js) 的 `agent.submit` 调用。
+- `api.agent`：`sessions()`、`history(id?)` 查询会话；`importSessions([messages, ...])` 批量新建会话并返回 ID 数组，不切换会话；`newSession()`、`selectSession(id)`、`renameSession(id, name)`、`deleteSession(id)`、`clear()`、`replaceHistory(messages)` 管理会话；`submit(text, view)`、`stop()` 控制生成。基础界面的插件命令已在 `agent.task()` 中执行，不能再嵌套调用会获取任务锁的操作；会话切换可由独立按钮触发。自定义视图可参考 [基础界面](../plugins/base-ui/index.js) 的 `agent.submit` 调用。
+- 启用 `context-manager` 后，`api.service('context-manager/v1')` 提供 `prepare(messages, { settings, systemPrompt, tools })`、`compact(messages, options)` 和 `estimate(messages)`。Agent 每次请求模型前调用 `prepare`，返回 `{ messages, compacted }` 以自动压缩较早上下文；`/compact` 通过 `api.agent.replaceHistory()` 写回摘要，`/continue` 通过 `context.view` 继续生成。
 - `api.settings()` 读取有效设置，`api.updateSettings(patch)` 浅合并并保存本地覆盖，`api.resetSettings()` 清除本地覆盖。插件自己的选项优先放在 `api.options`。不要将完整设置对象写入日志或工具返回值。
 
 ## 5. 发布前自测

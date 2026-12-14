@@ -1,6 +1,6 @@
 # PortaCode 开发指南
 
-给接手项目的开发者和编码 Agent。首次修改前先看 [README](README.md) 和 [插件开发指南](docs/plugins.md)。`plan.md` 是最初的项目笔记，当前行为以代码和配置为准。
+给接手项目的开发者和编码 Agent。首次修改前先看 [README](README.md) 和 [插件开发指南](docs/plugins.md)。当前行为以代码和配置为准。
 
 ## 本地运行
 
@@ -15,6 +15,8 @@
 | 来源解析、镜像、配置校验 | `js/core/sources.js` |
 | HTML 模板过滤与挂载 | `js/core/ui.js` |
 | 会话、模型与工具调用循环、停止与审批 | `js/core/agent.js` |
+| 上下文自动压缩、`/compact` 与 `/continue` | `plugins/context-manager/` |
+| `ask_user` 向用户提问工具 | `plugins/ask-user/` |
 | 设置、会话存储、旧历史迁移、工作区文件 | `js/storage.js` |
 | 共享布局、会话侧栏、聊天交互、模型菜单 | `plugins/base-ui/` |
 | 独立主题 | `plugins/claudecode-like-ui/`、默认 `plugins/neolapis-ui/`，均依赖强制加载的 `base-ui` |

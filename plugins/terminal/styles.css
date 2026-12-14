@@ -6,6 +6,7 @@
   --terminal-error: #ffaca8;
   --terminal-selection: #3c516e;
   width: min(760px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
   max-height: calc(100dvh - 24px);
   padding: 0;
   border: 1px solid #425266;
@@ -36,20 +37,21 @@
 .sandbox-terminal[open] { display: flex; flex-direction: column; }
 .sandbox-terminal[open].is-docked {
   position: static;
-  flex: 1 1 0;
+  flex: 1 1 auto;
   margin: 0;
   width: 100%;
-  height: 0;
+  height: auto;
   min-height: 0;
   min-width: 0;
   max-width: none;
   max-height: none;
+  overflow: hidden;
   border: 0;
   border-radius: 0;
   box-shadow: none;
 }
 .sandbox-terminal.is-docked :is(.sandbox-terminal-log, .sandbox-terminal-screen) {
-  flex: 1 1 0; height: auto; min-height: 0;
+  flex: 1 1 auto; height: auto; min-height: 0;
 }
 .terminal-covered { display: none !important; }
 .sandbox-terminal:not(.is-docked) {
@@ -59,6 +61,7 @@
 .sandbox-terminal:not(.is-docked) header:active { cursor: grabbing; }
 .sandbox-terminal-buttons { display: flex; gap: 6px; flex: none; }
 .sandbox-terminal header, .sandbox-terminal-actions {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;

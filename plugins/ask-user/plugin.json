@@ -1,0 +1,8 @@
+{
+  "id": "ask-user",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "./index.js",
+  "dependencies": ["base-ui"],
+  "capabilities": ["tools", "ui"]
+}

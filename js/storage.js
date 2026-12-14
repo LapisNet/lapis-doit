@@ -21,8 +21,10 @@ export const DEFAULT_SETTINGS = {
   availableModels: [],
   reasoningEffort: 'off', // 'off' | 'low' | 'medium' | 'high'
   theme: 'system', // 'system' | 'light' | 'dark'
-  autoApprove: false,
+  permissionMode: 'allow', // 'allow' | 'ask'
+  autoApprove: true,
   maxToolCalls: 0,
+  contextWindow: 16000,
   mcpUrl: '',
   mcpToken: '',
 };
@@ -33,7 +35,11 @@ export function readSettings() {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     const settings = raw && JSON.parse(raw);
-    return settings && typeof settings === 'object' && !Array.isArray(settings) ? settings : {};
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return {};
+    if (!['allow', 'ask'].includes(settings.permissionMode) && typeof settings.autoApprove === 'boolean') {
+      settings.permissionMode = settings.autoApprove ? 'allow' : 'ask';
+    }
+    return settings;
   } catch {
     return {};
   }

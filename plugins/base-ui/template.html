@@ -84,6 +84,12 @@
                 <option value="">未配置模型</option>
               </select>
 
+              <div class="permission-bar" id="permission-bar" role="radiogroup" aria-label="工具权限" title="工具权限模式">
+                <span class="permission-label">权限</span>
+                <button type="button" class="permission-btn active" data-permission="allow" role="radio" aria-checked="true">默认许可</button>
+                <button type="button" class="permission-btn" data-permission="ask" role="radio" aria-checked="false">需要审批</button>
+              </div>
+
               <div class="effort-bar" id="effort-bar" role="radiogroup" aria-label="推理强度" title="推理强度 (Reasoning Effort)">
                 <span class="effort-label">推理</span>
                 <button type="button" class="effort-btn active" data-effort="off">关</button>
@@ -190,9 +196,12 @@
               <option value="dark">暗色模式 (Dark)</option>
             </select>
           </label>
-          <label class="checkbox-row">
-            <input type="checkbox" id="cfg-auto-approve" />
-            <span>自动允许工具调用（关闭时执行代码、写文件等操作需要确认）</span>
+          <label>
+            <span>工具权限（写入文件、执行代码、联网等）</span>
+            <select id="cfg-permission-mode">
+              <option value="allow">默认许可（直接执行工具）</option>
+              <option value="ask">需要审批（每次执行前确认）</option>
+            </select>
           </label>
           <label>
             <span>每轮工具调用上限（0 表示不限）</span>

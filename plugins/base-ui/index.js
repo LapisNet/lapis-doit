@@ -11,12 +11,17 @@ export async function activate(api) {
   let skin;
   api.registerService('base-ui/v1', {
     showDialog: null,
+    showPrompt: null,
     registerSkin({ priority = 0, apply }) {
       if (!skin || priority >= skin.priority) skin = { priority, apply };
     },
     dialog(options) {
       if (!this.showDialog) return Promise.reject(new Error('基础界面对话框尚未挂载'));
       return this.showDialog(options);
+    },
+    prompt(options) {
+      if (!this.showPrompt) return Promise.reject(new Error('基础界面对话框尚未挂载'));
+      return this.showPrompt(options);
     },
   });
   api.afterMount((root) => skin?.apply(root));
@@ -64,13 +69,193 @@ async function mount(api) {
     sharedDialog.addEventListener('close', cancel, { once: true });
     sharedDialog.showModal();
   });
-  signal.addEventListener('abort', () => { sharedService.showDialog = null; sharedDialog.remove(); }, { once: true });
+  const promptDialog = document.createElement('dialog');
+  promptDialog.className = 'settings-dialog shared-dialog user-prompt-dialog';
+  promptDialog.setAttribute('aria-labelledby', 'prompt-dialog-title');
+  promptDialog.innerHTML = `<form method="dialog" class="settings-form"><div class="dialog-header"><h2 id="prompt-dialog-title"></h2></div><div class="dialog-body"><p data-prompt-message></p><div class="row-actions" data-prompt-options></div><div class="prompt-questions" data-prompt-questions></div><label data-prompt-answer-field><span>你的回答</span><textarea data-prompt-input rows="3"></textarea></label><p role="status" data-prompt-status></p></div><div class="dialog-footer"><button type="button" class="btn-secondary" data-prompt-cancel>取消</button><button type="submit" class="btn-primary" data-prompt-submit>提交</button></div></form>`;
+  root.append(promptDialog);
+  let promptState = null;
+  const finishPrompt = (value) => {
+    const state = promptState;
+    if (!state) return;
+    promptState = null;
+    state.cleanup?.();
+    if (promptDialog.open) promptDialog.close();
+    state.resolve(value);
+  };
+  promptDialog.querySelector('form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (!promptState) return;
+    const value = promptState.collect();
+    if (value !== undefined) finishPrompt(value);
+  });
+  promptDialog.querySelector('[data-prompt-cancel]').addEventListener('click', () => finishPrompt(null));
+  promptDialog.addEventListener('cancel', (event) => { event.preventDefault(); finishPrompt(null); });
+  promptDialog.addEventListener('close', () => { if (promptState) finishPrompt(null); });
+  sharedService.showPrompt = ({ title, message = '', placeholder = '', options = [], multiple = false, questions = [], signal: promptSignal } = {}) => new Promise((resolve) => {
+    if (promptState) finishPrompt(null);
+    const heading = promptDialog.querySelector('#prompt-dialog-title');
+    const content = promptDialog.querySelector('[data-prompt-message]');
+    const input = promptDialog.querySelector('[data-prompt-input]');
+    const legacyField = promptDialog.querySelector('[data-prompt-answer-field]');
+    const optionBox = promptDialog.querySelector('[data-prompt-options]');
+    const questionsBox = promptDialog.querySelector('[data-prompt-questions]');
+    const status = promptDialog.querySelector('[data-prompt-status]');
+    heading.textContent = String(title || '请回答');
+    content.textContent = String(message || '');
+    content.classList.toggle('hidden', !content.textContent);
+    status.textContent = '';
+    input.value = '';
+    input.placeholder = String(placeholder || '输入回答…');
+    const normalized = (Array.isArray(questions) ? questions : []).map((item) => {
+      if (typeof item === 'string') return { question: item.trim(), options: [], multiple: false, placeholder: '' };
+      if (!item || typeof item !== 'object') return null;
+      const text = String(item.question ?? item.prompt ?? item.text ?? '').trim();
+      if (!text) return null;
+      const choices = Array.isArray(item.options) ? item.options.map((option) => String(option)).filter(Boolean).slice(0, 20) : [];
+      return { question: text, options: choices, multiple: !!item.multiple, placeholder: item.placeholder ? String(item.placeholder) : '' };
+    }).filter(Boolean).slice(0, 20);
+    const choices = Array.isArray(options) ? options.map((option) => String(option)).filter(Boolean).slice(0, 20) : [];
+    let collect;
+    if (normalized.length) {
+      content.classList.toggle('hidden', !content.textContent);
+      optionBox.replaceChildren();
+      optionBox.classList.add('hidden');
+      legacyField.classList.add('hidden');
+      questionsBox.classList.remove('hidden');
+      questionsBox.replaceChildren(...normalized.map((item, index) => {
+        const block = document.createElement('div');
+        block.className = 'prompt-question';
+        block.dataset.promptQuestion = String(index);
+        const text = document.createElement('p');
+        text.className = 'prompt-question-text';
+        text.textContent = item.question;
+        block.append(text);
+        if (item.options.length) {
+          const group = document.createElement('div');
+          group.className = 'prompt-question-options';
+          group.setAttribute('role', 'group');
+          group.setAttribute('aria-label', item.question);
+          for (const choice of item.options) {
+            const label = document.createElement('label');
+            label.className = 'checkbox-row prompt-choice';
+            const control = document.createElement('input');
+            control.type = item.multiple ? 'checkbox' : 'radio';
+            control.name = `prompt-question-${index}`;
+            control.value = choice;
+            const span = document.createElement('span');
+            span.textContent = choice;
+            label.append(control, span);
+            group.append(label);
+          }
+          block.append(group);
+        }
+        const field = document.createElement('textarea');
+        field.rows = 2;
+        field.placeholder = item.placeholder || (item.options.length ? '其他回答（可选）' : '输入回答…');
+        field.setAttribute('aria-label', `回答：${item.question}`);
+        block.append(field);
+        return block;
+      }));
+      collect = () => {
+        const answers = [];
+        for (const [index, item] of normalized.entries()) {
+          const block = questionsBox.querySelector(`[data-prompt-question="${index}"]`);
+          const text = block.querySelector('textarea')?.value.trim() || '';
+          if (item.multiple) {
+            const selected = [...block.querySelectorAll('input:checked')].map((control) => control.value);
+            if (text && !selected.includes(text)) selected.push(text);
+            if (!selected.length) {
+              status.textContent = `请回答第 ${index + 1} 个问题`;
+              block.querySelector('textarea')?.focus();
+              return undefined;
+            }
+            answers.push(selected);
+          } else {
+            const selected = block.querySelector('input:checked')?.value || '';
+            const answer = text || selected;
+            if (!answer) {
+              status.textContent = `请回答第 ${index + 1} 个问题`;
+              block.querySelector('textarea')?.focus();
+              return undefined;
+            }
+            answers.push(answer);
+          }
+        }
+        return answers;
+      };
+    } else {
+      questionsBox.replaceChildren();
+      questionsBox.classList.add('hidden');
+      legacyField.classList.remove('hidden');
+      optionBox.classList.remove('hidden');
+      if (!choices.length) {
+        optionBox.replaceChildren();
+        optionBox.classList.add('hidden');
+      } else if (multiple) {
+        optionBox.replaceChildren(...choices.map((choice) => {
+          const label = document.createElement('label');
+          label.className = 'checkbox-row prompt-choice';
+          const control = document.createElement('input');
+          control.type = 'checkbox';
+          control.value = choice;
+          const span = document.createElement('span');
+          span.textContent = choice;
+          label.append(control, span);
+          return label;
+        }));
+      } else {
+        optionBox.replaceChildren(...choices.map((choice) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'btn-secondary';
+          button.textContent = choice;
+          button.addEventListener('click', () => finishPrompt(choice));
+          return button;
+        }));
+      }
+      collect = () => {
+        if (multiple) {
+          const selected = [...optionBox.querySelectorAll('input:checked')].map((control) => control.value);
+          const text = input.value.trim();
+          if (text && !selected.includes(text)) selected.push(text);
+          if (!selected.length) {
+            status.textContent = '请选择或输入回答';
+            input.focus();
+            return undefined;
+          }
+          return selected;
+        }
+        const value = input.value.trim();
+        if (!value) {
+          status.textContent = '请输入回答';
+          input.focus();
+          return undefined;
+        }
+        return value;
+      };
+    }
+    const onAbort = () => finishPrompt(null);
+    if (promptSignal?.aborted) { resolve(null); return; }
+    promptSignal?.addEventListener('abort', onAbort, { once: true });
+    promptState = { resolve, cleanup: () => promptSignal?.removeEventListener('abort', onAbort), collect };
+    promptDialog.showModal();
+    (normalized.length ? questionsBox.querySelector('input, textarea') : input)?.focus();
+  });
+  signal.addEventListener('abort', () => {
+    finishPrompt(null);
+    sharedService.showDialog = null;
+    sharedService.showPrompt = null;
+    sharedDialog.remove();
+    promptDialog.remove();
+  }, { once: true });
   const refreshQuickModel = createModelPicker($('quick-model-select'), '快捷切换模型', signal);
   const refreshUpstreamModel = createModelPicker($('cfg-model-select'), '选择上游模型', signal);
   const transcript = $('transcript');
   const composer = $('composer-form');
   const prompt = $('prompt-input');
   if (!transcript || !composer || !prompt) throw new Error('base-ui 界面需要 transcript、composer-form 和 prompt-input');
+
   const dialog = $('settings-dialog');
   const popup = $('slash-popup');
   const media = matchMedia('(prefers-color-scheme: light)');
@@ -157,6 +342,7 @@ async function mount(api) {
     for (const button of root.querySelectorAll('#btn-new-session, #btn-sessions, #session-navigation button')) button.disabled = value;
     if ($('status-text')) $('status-text').textContent = value ? 'Agent 思考 / 执行中…' : '就绪 · 输入 /help 查看命令';
   };
+  const turnView = { busy: setBusy, note, user, assistant, tool };
   const openSettings = () => {
     if (!dialog) return api.manager.open();
     const s = api.settings();
@@ -164,12 +350,16 @@ async function mount(api) {
       if ($(`cfg-${id}`)) $(`cfg-${id}`).value = value || '';
     }
     if ($('cfg-api-key')) $('cfg-api-key').type = 'password';
-    if ($('cfg-auto-approve')) $('cfg-auto-approve').checked = !!s.autoApprove;
+    if ($('cfg-permission-mode')) $('cfg-permission-mode').value = permissionModeOf(s);
     if ($('cfg-max-tool-calls')) $('cfg-max-tool-calls').value = s.maxToolCalls ?? 0;
     if ($('cfg-provider-preset')) $('cfg-provider-preset').value = '';
     fetchedModels = [];
     $('model-select-wrap')?.classList.add('hidden');
     if (!dialog.open) dialog.showModal();
+  };
+  const permissionModeOf = (settings) => {
+    if (settings.permissionMode === 'allow' || settings.permissionMode === 'ask') return settings.permissionMode;
+    return settings.autoApprove ? 'allow' : 'ask';
   };
   const refresh = () => {
     const s = api.settings();
@@ -180,6 +370,12 @@ async function mount(api) {
     $('quick-model-select')?.replaceChildren(...(models.length ? models.map((id) => new Option(id, id)) : [new Option('未配置模型', '')]));
     if ($('quick-model-select')) $('quick-model-select').value = s.model || '';
     refreshQuickModel();
+    const permission = permissionModeOf(s);
+    for (const button of root.querySelectorAll('[data-permission]')) {
+      const active = button.dataset.permission === permission;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-checked', String(active));
+    }
     for (const button of root.querySelectorAll('[data-effort]')) button.classList.toggle('active', button.dataset.effort === s.reasoningEffort);
   };
   const cycleTheme = () => {
@@ -399,6 +595,10 @@ async function mount(api) {
     try { note(`已同步 ${await agent.task(() => api.runtime()?.sync()) ?? 0} 个文件`); } catch (error) { note(error.message); }
   });
   listen($('quick-model-select'), 'change', (event) => api.updateSettings({ model: event.target.value }));
+  listen($('permission-bar'), 'click', (event) => {
+    const permission = event.target.closest('[data-permission]')?.dataset.permission;
+    if (permission) api.updateSettings({ permissionMode: permission, autoApprove: permission === 'allow' });
+  });
   listen($('effort-bar'), 'click', (event) => {
     const effort = event.target.closest('[data-effort]')?.dataset.effort;
     if (effort) api.updateSettings({ reasoningEffort: effort });
@@ -458,7 +658,10 @@ async function mount(api) {
     event.preventDefault();
     const previous = api.settings();
     const provider = get('provider'), baseUrl = get('base-url');
-    const patch = { provider, baseUrl, apiKey: get('api-key'), model: get('model'), theme: get('theme'), autoApprove: !!$('cfg-auto-approve')?.checked,
+    const permissionControl = $('cfg-permission-mode');
+    const permissionMode = permissionControl ? (permissionControl.value === 'ask' ? 'ask' : 'allow') : permissionModeOf(previous);
+    const patch = { provider, baseUrl, apiKey: get('api-key'), model: get('model'), theme: get('theme'),
+      permissionMode, autoApprove: permissionMode === 'allow',
       availableModels: fetchedModels.length ? fetchedModels : (provider === previous.provider && baseUrl === previous.baseUrl ? previous.availableModels : []) };
     if ($('cfg-max-tool-calls')) patch.maxToolCalls = Number(get('max-tool-calls'));
     if (mcp) Object.assign(patch, { mcpUrl: get('mcp-url'), mcpToken: get('mcp-token') });
@@ -516,7 +719,8 @@ async function mount(api) {
         const [name, ...args] = text.split(/\s+/);
         const command = localCommands.get(name) || new Map(api.commands()).get(name);
         if (!command) throw new Error(`未知命令 ${name}，输入 /help 查看帮助`);
-        note(await (command.managesSession ? command.run(args) : agent.task(() => command.run(args))));
+        const run = () => command.run(args, { view: turnView });
+        note(await (command.managesSession || command.managesTask ? run() : agent.task(run)));
       } else if (text.startsWith('!')) {
         const runtime = api.runtime();
         if (!runtime) throw new Error('没有启用执行环境');
@@ -535,7 +739,7 @@ async function mount(api) {
         }
         finally { directRun = null; setBusy(false); }
       } else {
-        await agent.submit(text, { busy: setBusy, note, user, assistant, tool });
+        await agent.submit(text, turnView);
       }
     } catch (error) { note(error.name === 'AbortError' ? '已中止本次生成' : error.message); }
     finally { commandPending = false; }
@@ -560,7 +764,10 @@ async function mount(api) {
     $('welcome-banner')?.classList.remove('hidden');
     const toolCalls = new Map();
     for (const m of history) {
-      if (m.role === 'user') user(m.content);
+      if (m.role === 'user') {
+        if (m.compacted) note(m.content);
+        else user(m.content);
+      }
       else if (m.role === 'system') note(m.content);
       else if (m.role === 'assistant') {
         if (m.content) assistant(false).delta(m.content);
@@ -574,6 +781,7 @@ async function mount(api) {
       }
     }
   };
+  api.on('history:changed', () => { void renderHistory(); });
   await renderHistory();
   await updateSidebar();
 }
