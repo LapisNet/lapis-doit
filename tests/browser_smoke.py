@@ -241,9 +241,9 @@ def main():
         with page.expect_download() as download:
             page.locator('[data-export]').click()
         data = json.loads(Path(download.value.path()).read_text(encoding='utf-8'))
-        assert {'default.json', 'alpine.json', 'demo.txt'} <= {entry['path'] for entry in data}
+        assert {'default.json', 'demo.txt'} <= {entry['path'] for entry in data}
         page.locator('#btn-close-settings').click()
-        send('!await fs.deleteFile("default.json"); await fs.deleteFile("alpine.json")')
+        send('!await fs.deleteFile("default.json")')
         expect(page.locator('.tool-output').last).to_contain_text('[exit_code: 0]')
 
         def chat(route):

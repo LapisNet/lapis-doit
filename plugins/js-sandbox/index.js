@@ -1,4 +1,4 @@
-import { workspaceFiles } from '../workspace.js';
+import { workspaceFileLimit, workspaceFiles } from '../workspace.js';
 
 const STARTUP_MS = 5000;
 const EXECUTION_MS = 10000;
@@ -6,7 +6,7 @@ const runner = new URL('./runner.html', import.meta.url);
 
 export function activate(api) {
   const { store, config, signal: lifetime } = api;
-  const files = workspaceFiles(store);
+  const files = workspaceFiles(store, () => workspaceFileLimit(api));
   const ops = new Map(['readFile', 'writeFile', 'readBytes', 'writeBytes', 'fileSize', 'listFiles', 'deleteFile', 'listDirectory', 'createDirectory', 'deleteDirectory'].map((name) => [name, files[name]]));
   const run = (code, { signal } = {}) => {
     if (typeof code !== 'string') throw new Error('需要 JS 源码');
@@ -69,7 +69,7 @@ export function activate(api) {
   };
   api.registerRuntime('js-sandbox', {
     label: 'JavaScript', language: 'javascript', example: '!console.log(await fs.listFiles())',
-    instructions: 'run_js runs in a browser Worker, not Node.js or Bash. Pass a JavaScript function body (no Markdown fences); top-level await is supported. No require(), Node built-ins (node:fs, path, process, Buffer), npm, or DOM. Use the injected async fs API for text in /workspace, e.g. console.log(await fs.readFile("src/app.js")); use env.NAME for workspace variables, not process.env. fetch(url) follows workspace network settings.',
+    instructions: 'run_js runs in a browser Worker, not Node.js or Bash. Pass a JavaScript function body (no Markdown fences); top-level await is supported. No Node built-ins (node:fs, path, process, Buffer), npm, or DOM. Use the injected async fs API for text in /workspace, e.g. console.log(await fs.readFile("src/app.js")); use env.NAME for workspace variables, not process.env. fetch(url) follows workspace network settings. Reusable JS files in /workspace can be loaded with await require("./helper.js"); require is async, paths resolve from /workspace or the requiring file, and modules use CommonJS module.exports / exports.',
     run, ...files,
   });
 }

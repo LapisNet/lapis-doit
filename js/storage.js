@@ -24,7 +24,7 @@ export const DEFAULT_SETTINGS = {
   permissionMode: 'allow', // 'allow' | 'ask'
   autoApprove: true,
   maxToolCalls: 0,
-  contextWindow: 16000,
+  contextWindow: 0,
   mcpUrl: '',
   mcpToken: '',
 };

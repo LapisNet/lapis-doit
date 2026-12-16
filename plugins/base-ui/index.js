@@ -354,6 +354,7 @@ async function mount(api) {
     if ($('cfg-max-tool-calls')) $('cfg-max-tool-calls').value = s.maxToolCalls ?? 0;
     if ($('cfg-provider-preset')) $('cfg-provider-preset').value = '';
     fetchedModels = [];
+    fetchedContexts = null;
     $('model-select-wrap')?.classList.add('hidden');
     if (!dialog.open) dialog.showModal();
   };
@@ -617,11 +618,14 @@ async function mount(api) {
     $('cfg-model').value = preset.model || '';
     $('cfg-api-key').value = '';
     fetchedModels = [];
+    fetchedContexts = null;
     $('model-select-wrap')?.classList.add('hidden');
   });
   let fetchedModels = [];
+  let fetchedContexts = null;
   for (const id of ['cfg-provider', 'cfg-base-url', 'cfg-api-key']) listen($(id), 'input', () => {
     fetchedModels = [];
+    fetchedContexts = null;
     $('model-select-wrap')?.classList.add('hidden');
   });
   listen($('btn-fetch-models'), 'click', async (event) => {
@@ -633,9 +637,13 @@ async function mount(api) {
       const p = api.provider(get('provider'));
       if (!p?.fetchModels) throw new Error('此提供商不支持获取模型列表');
       const baseUrl = get('base-url'), apiKey = get('api-key'), provider = get('provider');
-      const models = await p.fetchModels({ baseUrl, apiKey });
+      const info = typeof p.fetchModelInfo === 'function'
+        ? await p.fetchModelInfo({ baseUrl, apiKey })
+        : { models: await p.fetchModels({ baseUrl, apiKey }), contexts: {} };
+      const models = Array.isArray(info?.models) ? info.models : [];
       if (baseUrl !== get('base-url') || apiKey !== get('api-key') || provider !== get('provider') || !dialog.open) return;
       fetchedModels = models;
+      fetchedContexts = info?.contexts && typeof info.contexts === 'object' && !Array.isArray(info.contexts) ? info.contexts : {};
       const select = $('cfg-model-select');
       select.replaceChildren(...fetchedModels.map((id) => new Option(id, id)));
       $('model-select-wrap').classList.toggle('hidden', !fetchedModels.length);
@@ -660,9 +668,11 @@ async function mount(api) {
     const provider = get('provider'), baseUrl = get('base-url');
     const permissionControl = $('cfg-permission-mode');
     const permissionMode = permissionControl ? (permissionControl.value === 'ask' ? 'ask' : 'allow') : permissionModeOf(previous);
+    const sameEndpoint = provider === previous.provider && baseUrl === previous.baseUrl;
     const patch = { provider, baseUrl, apiKey: get('api-key'), model: get('model'), theme: get('theme'),
       permissionMode, autoApprove: permissionMode === 'allow',
-      availableModels: fetchedModels.length ? fetchedModels : (provider === previous.provider && baseUrl === previous.baseUrl ? previous.availableModels : []) };
+      availableModels: fetchedModels.length ? fetchedModels : (sameEndpoint ? previous.availableModels : []),
+      modelContextWindows: fetchedModels.length && fetchedContexts ? fetchedContexts : (sameEndpoint ? previous.modelContextWindows : {}) };
     if ($('cfg-max-tool-calls')) patch.maxToolCalls = Number(get('max-tool-calls'));
     if (mcp) Object.assign(patch, { mcpUrl: get('mcp-url'), mcpToken: get('mcp-token') });
     api.updateSettings(patch);

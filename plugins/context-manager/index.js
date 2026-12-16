@@ -1,10 +1,23 @@
 const DEFAULT_MAX_TOKENS = 16000;
 const DEFAULT_RESERVE_TOKENS = 4096;
+const AUTO_CONTEXT_RATIO = 0.95;
 const SUMMARY_PREFIX = '[上下文摘要]';
 
 function positiveInt(value) {
   const number = Number(value);
   return Number.isSafeInteger(number) && number > 0 ? number : 0;
+}
+
+function modelContextWindow(settings) {
+  const model = settings?.model;
+  const map = settings?.modelContextWindows;
+  if (!model || !map || typeof map !== 'object' || Array.isArray(map) || !Object.hasOwn(map, model)) return 0;
+  return positiveInt(map[model]);
+}
+
+function autoContextWindow(settings) {
+  const modelContext = modelContextWindow(settings);
+  return modelContext ? Math.max(1, Math.floor(modelContext * AUTO_CONTEXT_RATIO)) : 0;
 }
 
 function textTokens(value) {
@@ -166,8 +179,9 @@ function compactMessages(messages, budget, { force = false, keepRecent = 4 } = {
 
 export async function activate(api) {
   const budgetFor = (settings, overhead = 0) => {
-    const maxTokens = positiveInt(settings?.contextWindow) ||
-      positiveInt(api.settings().contextWindow) ||
+    const effective = settings || api.settings();
+    const maxTokens = positiveInt(effective.contextWindow) ||
+      autoContextWindow(effective) ||
       positiveInt(api.options?.maxTokens) || DEFAULT_MAX_TOKENS;
     const configuredReserve = positiveInt(api.options?.reserveTokens);
     const reserve = configuredReserve
@@ -208,8 +222,8 @@ export async function activate(api) {
   }, { managesTask: true });
   await api.addTemplate({ slot: 'settings', html: `<fieldset data-context-settings>
     <legend>上下文管理</legend>
-    <label><span>上下文窗口（估算 token，超出时自动压缩较早消息）</span>
-      <input type="number" data-context-window min="1024" max="9007199254740991" step="1" value="${DEFAULT_MAX_TOKENS}">
+    <label><span>上下文窗口（估算 token，超出时自动压缩较早消息；0 或留空表示自动使用模型上下文的 95%，未知时默认 ${DEFAULT_MAX_TOKENS}）</span>
+      <input type="number" data-context-window min="0" max="9007199254740991" step="1" placeholder="0（自动）">
     </label>
     <div class="row-actions">
       <button type="button" class="btn-secondary" data-context-save>保存上下文设置</button>
@@ -222,17 +236,21 @@ export async function activate(api) {
     const input = panel.querySelector('[data-context-window]');
     const status = panel.querySelector('[data-context-status]');
     if (!input || !status) return;
-    const read = () => { input.value = positiveInt(api.settings().contextWindow) || DEFAULT_MAX_TOKENS; };
+    const read = () => { input.value = positiveInt(api.settings().contextWindow) || ''; };
     read();
     api.on('settings', read);
     panel.querySelector('[data-context-save]')?.addEventListener('click', () => {
-      const value = Number(input.value);
-      if (!Number.isSafeInteger(value) || value < 1024) {
-        status.textContent = '请输入不小于 1024 的整数';
+      const raw = input.value.trim();
+      const value = raw === '' ? 0 : Number(raw);
+      if (!Number.isSafeInteger(value) || value < 0 || (value > 0 && value < 1024)) {
+        status.textContent = '请输入 0（自动）或不小于 1024 的整数';
         return;
       }
       api.updateSettings({ contextWindow: value });
-      status.textContent = `上下文窗口已设为 ${value} tokens`;
+      const effective = autoContextWindow(api.settings()) || DEFAULT_MAX_TOKENS;
+      status.textContent = value
+        ? `上下文窗口已设为 ${value} tokens`
+        : `上下文窗口已设为自动（${modelContextWindow(api.settings()) ? effective : `默认 ${DEFAULT_MAX_TOKENS}`} tokens）`;
     }, { signal: api.signal });
   });
 }

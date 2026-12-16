@@ -23,7 +23,7 @@
 | JS 沙盒、工作区工具、网络 | `plugins/js-sandbox/`、`plugins/workspace-tools/`、`plugins/web-fetch/`、`plugins/network.js` |
 | 环境文件管理器和预览处理器 | `plugins/environment-files/`；共享工作区接口在 `plugins/workspace.js`、`js/storage.js` |
 | 模型协议、MCP | `plugins/provider-*/`、`plugins/model-client.js`、`plugins/mcp/` |
-| 可选 Linux 环境、本机目录 | `plugins/portabox/`、`plugins/local-files/` |
+| 可选 Linux 环境、本机目录 | `local/portabox/`（本地忽略目录）、`plugins/local-files/` |
 | 内置索引、默认启用项 | `catalog.json`、`configs/*.json` |
 
 ## 开发约定
@@ -33,7 +33,7 @@
 - 宿主切换时会先准备新实例，再销毁旧实例。用 `api.root` 限定 DOM 查询范围；把全局副作用推迟到 `mounted`，监听器绑定 `api.signal`，额外资源通过 `api.cleanup()` 释放。
 - 会话上下文按会话隔离，文件按工作区共享。修改存储格式时保留旧数据迁移；恢复工具卡片不能重新执行工具。手动 `!` 记录不应进入模型请求。
 - 区分插件代码与模型生成代码。普通插件和页面共享权限；模型生成的 JS 在隔离 Worker 内执行。保留文件路径约束、网络策略、工具审批及中止链路。不要把用户密钥放进预设、测试样例或日志。
-- 默认 JS 路径不依赖 Wasm 或 COI。`containers/` 中是 Portabox 运行资产，修改适配逻辑优先看 `plugins/portabox/`。GitHub 仓库加载测试使用可用镜像或本地模拟响应。
+- 默认 JS 路径不依赖 Wasm 或 COI。`local/portabox/containers/` 中是 Portabox 运行资产，修改适配逻辑优先看 `local/portabox/`。GitHub 仓库加载测试使用可用镜像或本地模拟响应。
 
 ## 验证
 

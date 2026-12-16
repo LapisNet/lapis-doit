@@ -104,6 +104,10 @@ export function parseConfig(value) {
   if (!/^[a-zA-Z0-9_-]+$/.test(workspace.id)) throw new Error('无效的工作区 ID');
   if (!workspace.env || typeof workspace.env !== 'object' || Array.isArray(workspace.env) ||
       Object.values(workspace.env).some((v) => typeof v !== 'string')) throw new Error('workspace.env 必须是字符串映射');
+  if (Object.hasOwn(workspace.env, 'maxTextFileBytes')) {
+    const value = Number.parseInt(workspace.env.maxTextFileBytes.trim(), 10);
+    if (!Number.isSafeInteger(value) || value <= 0) throw new Error('workspace.env.maxTextFileBytes 必须是正整数字符串');
+  }
   if (!Array.isArray(workspace.network?.origins) || workspace.network.origins.some((url) =>
     typeof url !== 'string' || httpUrl(url).origin !== url)) throw new Error('network.origins 必须是 HTTP(S) origin 列表');
   if (typeof workspace.network.enabled !== 'boolean') throw new Error('network.enabled 必须是布尔值');
@@ -114,14 +118,18 @@ export function parseConfig(value) {
     throw new Error('settings.permissionMode 必须是 allow 或 ask');
   }
   const contextWindow = value.settings?.contextWindow;
-  if (contextWindow !== undefined && (!Number.isSafeInteger(contextWindow) || contextWindow <= 0)) {
-    throw new Error('settings.contextWindow 必须是正整数');
+  if (contextWindow !== undefined && (!Number.isSafeInteger(contextWindow) || contextWindow < 0)) {
+    throw new Error('settings.contextWindow 必须是非负整数');
+  }
+  const maxTextFileBytes = value.settings?.maxTextFileBytes;
+  if (maxTextFileBytes !== undefined && (!Number.isSafeInteger(maxTextFileBytes) || maxTextFileBytes <= 0)) {
+    throw new Error('settings.maxTextFileBytes 必须是正整数');
   }
   if (value.runtime != null && typeof value.runtime !== 'string') throw new Error('无效的 runtime');
   if (value.layout != null && (!value.layout || typeof value.layout !== 'object' || typeof value.layout.template !== 'string')) throw new Error('layout.template 必须是 URL');
   if (value.providers != null && (!Array.isArray(value.providers) || value.providers.some((p) =>
     !p || typeof p.id !== 'string' || typeof p.provider !== 'string' || typeof p.baseUrl !== 'string' || !httpUrl(p.baseUrl)))) throw new Error('无效的 providers');
   const settings = Object.fromEntries(Object.entries(value.settings || {}).filter(([key]) =>
-    ['provider', 'baseUrl', 'model', 'theme', 'reasoningEffort', 'mcpUrl', 'portaboxUrl', 'maxToolCalls', 'permissionMode', 'contextWindow'].includes(key)));
+    ['provider', 'baseUrl', 'model', 'theme', 'reasoningEffort', 'mcpUrl', 'portaboxUrl', 'maxToolCalls', 'permissionMode', 'contextWindow', 'maxTextFileBytes'].includes(key)));
   return { ...value, settings, workspace, plugins };
 }

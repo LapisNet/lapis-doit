@@ -31,7 +31,34 @@ async function* iterateSSE(response) {
   }
 }
 
-export async function fetchUpstreamModels({ provider, baseUrl, apiKey }) {
+function positiveTokens(value) {
+  const number = typeof value === 'string' ? Number(value.trim()) : Number(value);
+  return Number.isSafeInteger(number) && number > 0 ? number : 0;
+}
+
+function entryContextTokens(entry) {
+  if (!entry || typeof entry !== 'object') return 0;
+  const keys = ['context_length', 'context_window', 'contextWindow', 'max_context_length', 'max_context_tokens',
+    'max_input_tokens', 'maxInputTokens', 'input_token_limit', 'inputTokenLimit', 'max_sequence_length', 'maxSequenceLength', 'max_model_len'];
+  const containers = [entry, entry.limits, entry.top_provider, entry.topProvider, entry.meta, entry.architecture];
+  for (const container of containers) {
+    if (!container || typeof container !== 'object') continue;
+    for (const key of keys) {
+      const tokens = positiveTokens(container[key]);
+      if (tokens) return tokens;
+    }
+  }
+  const positionLimit = entry.config?.max_position_embeddings ?? entry.config?.text_config?.max_position_embeddings;
+  return positiveTokens(positionLimit);
+}
+
+function modelEntries(json) {
+  if (Array.isArray(json?.data)) return json.data;
+  if (Array.isArray(json?.models)) return json.models;
+  return Array.isArray(json) ? json : [];
+}
+
+export async function fetchUpstreamModelInfo({ provider, baseUrl, apiKey }) {
   const base = (baseUrl || '').trim().replace(/\/+$/, '');
   if (!base) throw new Error('请先填写 API Base URL');
 
@@ -56,17 +83,20 @@ export async function fetchUpstreamModels({ provider, baseUrl, apiKey }) {
   }
 
   const json = await res.json();
-  let ids = [];
-
-  if (Array.isArray(json?.data)) {
-    ids = json.data.map((m) => m.id || m.name).filter(Boolean);
-  } else if (Array.isArray(json?.models)) {
-    ids = json.models.map((m) => m.id || m.name || m.model).filter(Boolean);
-  } else if (Array.isArray(json)) {
-    ids = json.map((m) => (typeof m === 'string' ? m : m.id || m.name)).filter(Boolean);
+  const models = [];
+  const contexts = {};
+  for (const entry of modelEntries(json)) {
+    const id = typeof entry === 'string' ? entry : entry?.id || entry?.name || entry?.model;
+    if (!id || models.includes(id)) continue;
+    models.push(id);
+    const context = entryContextTokens(entry);
+    if (context) contexts[id] = context;
   }
+  return { models, contexts };
+}
 
-  return Array.from(new Set(ids));
+export async function fetchUpstreamModels(options) {
+  return (await fetchUpstreamModelInfo(options)).models;
 }
 
 export async function streamChat({ settings, messages, tools, systemPrompt, signal, onDelta, onThinking }) {

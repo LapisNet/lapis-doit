@@ -10,7 +10,7 @@ python -m http.server 8080
 
 打开 `http://localhost:8080`。用右上角「设置」选模型提供商、API 地址和模型名。模型及远程 MCP 服务要允许浏览器跨域调用。「配置与插件」和下列斜杠命令使用同一套加载器：
 
-**界面**：`base-ui` 强制加载。默认和 Alpine 配置都使用 `neolapis-ui`。要切换主题，在「配置与插件」开启 `claudecode-like-ui` 并关闭 `neolapis-ui`。两者同时启用时优先显示 NeoLapis，都关闭时使用基础界面。
+**界面**：`base-ui` 强制加载。默认配置使用 `neolapis-ui`。要切换主题，在「配置与插件」开启 `claudecode-like-ui` 并关闭 `neolapis-ui`。两者同时启用时优先显示 NeoLapis，都关闭时使用基础界面。
 
 ```text
 /plugin list
@@ -26,9 +26,9 @@ python -m http.server 8080
 !await fs.writeFile('hello.txt', '你好'); console.log(await fs.readFile('hello.txt'))
 ```
 
-- **默认 JavaScript 环境**：每次执行创建独立 Worker，支持顶层 `await`、`console.log`、`fs.readFile/writeFile/listFiles/deleteFile` 和 `env`。支持 `/workspace` 内的文本文件；可中断，单次执行限时 10 秒。`fetch(url)` 返回 `{ ok, status, text, truncated }`。
+- **默认 JavaScript 环境**：每次执行创建独立 Worker，支持顶层 `await`、`console.log`、`fs.readFile/writeFile/listFiles/deleteFile`、`require()` 和 `env`；可用 `await require('./helper.js')` 引用 `/workspace` 中的 CommonJS 模块。支持 `/workspace` 内的文本文件；可中断，单次执行限时 10 秒。`fetch(url)` 返回 `{ ok, status, text, truncated }`。单个文本文件写入上限默认 2 MiB，可在「设置 → 工作区」修改，也可在配置的 `workspace.env.maxTextFileBytes` 中设置（字节数）。
 - **网络读取**：模型可以直接调用 `web_fetch` 读取 HTTP(S) 文本，无需写 JS；是否确认由工具权限模式决定。`web_fetch` 和沙盒 `fetch(url)` 共用工作区网络设置，都是不带凭据、不跟随重定向的 GET，遵守浏览器 CORS。白名单默认关闭；可在「设置 → 工作区网络」勾选并保存，或预设 `workspace.network.enabled: true`。启用后仅允许列出的来源，列表为空时全部禁止。
-- **Alpine**：在「配置与插件」中启用 `portabox` 并应用，或输入 `/plugin load portabox`。普通静态部署上再运行 `/coi` 并等待页面刷新，随后试 `!uname -a`。`server.py` 直接提供隔离头；反代可配置 `COOP: same-origin` 和 `COEP: credentialless`，并为 `plugins/js-sandbox/runner.html` 添加 `Cross-Origin-Resource-Policy: cross-origin`，以便隔离页面继续使用 JS 环境。默认 JS 环境不需要隔离。可用 `/coi off` 注销加头的 Service Worker。PortaBox 按需加载，无公网连接，Linux 命令受 Blink 的 fork、管道等能力限制。可用插件参数 `moduleUrl` 更换 PortaBox ESM 地址。
+- **Alpine**：PortaBox 已移至本地忽略目录 `local/portabox/`，可输入 `/plugin load ./local/portabox/plugin.json` 加载，或通过 `/config load ./local/portabox/alpine.json` 使用完整预设。普通静态部署上再运行 `/coi` 并等待页面刷新，随后试 `!uname -a`。`server.py` 直接提供隔离头；反代可配置 `COOP: same-origin` 和 `COEP: credentialless`，并为 `plugins/js-sandbox/runner.html` 添加 `Cross-Origin-Resource-Policy: cross-origin`，以便隔离页面继续使用 JS 环境。默认 JS 环境不需要隔离。可用 `/coi off` 注销加头的 Service Worker。PortaBox 按需加载，无公网连接，Linux 命令受 Blink 的 fork、管道等能力限制。可用插件参数 `moduleUrl` 更换 PortaBox ESM 地址。
 - **共享工作区**：JS 与 Alpine 使用同一份持久化文本文件。每条 Alpine 命令使用独立的 Wasm 实例，启动后复制当前文件到 `/workspace`，返回结果前同步其中新增、修改和删除的普通文件。命令之间只通过持久化工作区保留文件，沙盒内的其他状态不会保留。
 - **沙盒终端（可选）**：启用 `terminal` 后，点击顶栏「终端」或输入 `/terminal` 打开，默认铺满聊天区域。在终端标题栏或「设置 → 沙盒终端」切换至小窗，拖动标题栏调整位置。模式会自动保存。直接在提示符（Alpine 的 `$` 或 JS 的 `›`）后输入，无需 `!`。首次打开时加载 xterm.js，CDN 不可用时使用纯文本终端。Enter 执行、Shift+Enter 换行、↑/↓ 浏览历史、Ctrl+L 清屏，运行中可点「停止」或按 Ctrl+C。输出和历史留在当前终端实例，不进入聊天或模型上下文；这是逐条执行的终端面板，不提供交互式 TTY。
 - **环境文件管理器**：默认启用 `environment-files`，顶栏「文件」按钮切换工作区管理视图。路径栏、面包屑和 `..` 可导航目录；文件可预览、编辑、保存、下载，条目菜单可压缩、重命名、移动、复制、删除。文本和常见图片有内置预览，未知后缀点击后下载。删除会确认，写入已有文件也会确认覆盖。
@@ -38,8 +38,8 @@ python -m http.server 8080
 - **持久化**：工作区优先用 OPFS，聊天历史与工具卡片用 IndexedDB。`default` 工作区沿用旧版文件和聊天数据；不同工作区 ID 的文件和历史分开保存。
 - **会话**：用「＋ 新会话」或 `/new` 新建会话。点击侧栏会话右侧的 Fork 图标可复制完整历史并切换到新分支。「管理会话」或 `/sessions` 可切换、重命名、删除、导入和导出。单个 JSON 是原始 `messages` 数组，全部导出为 JSONL（每行一个数组）。可同时导入多个文件，导入会新建会话，保留当前会话。`/clear` 只清空当前会话。同一工作区的会话共享文件，各自有独立的模型上下文。
 - **工具调用上限**：在设置中可调整每条用户消息最多处理多少次工具调用（同一批内逐个计数，拒绝也计数）。默认 `0` 表示应用不限次数；也可在配置中设 `settings.maxToolCalls`。使用停止按钮可随时中止生成。
-- **工具权限**：输入框工具栏的模型选择旁可在「默认许可」和「需要审批」间切换，也可在设置中选择。默认许可直接执行工具；需要审批时，写入文件、编辑文件、`run_js`/`bash`、`web_fetch` 及 MCP 工具等在执行前显示确认框。可在配置中设 `settings.permissionMode: "allow" | "ask"`。
-- **上下文管理**：启用 `context-manager`（默认配置已启用）后，每次请求前会估算上下文 token 并在接近窗口上限时自动压缩较早消息；窗口默认按 16000 token 估算，可在「设置 → 上下文管理」或 `settings.contextWindow` 调整。`/compact` 手动压缩当前会话历史，`/continue` 继续上一条未完成的回复。
+- **工具权限**：输入框工具栏的模型选择旁可在「默认许可」和「需要审批」间切换，也可在设置中选择。默认许可直接执行工具；需要审批时，写入/追加/插入文件、创建目录、编辑文件、`run_js`/`bash`、`web_fetch` 及 MCP 工具等在执行前显示确认框。可在配置中设 `settings.permissionMode: "allow" | "ask"`。
+- **上下文管理**：启用 `context-manager`（默认配置已启用）后，每次请求前会估算上下文 token 并在接近窗口上限时自动压缩较早消息；可在「设置 → 上下文管理」或 `settings.contextWindow` 调整窗口，填 `0` 或留空时自动使用已获取模型上下文的 95%（获取不到时按 16000 token 估算），也可以手动指定不小于 1024 的 token 数。获取上游模型时会尽量从模型列表响应中读取上下文长度并随设置保存。`/compact` 手动压缩当前会话历史，`/continue` 继续上一条未完成的回复。
 - **向用户提问**：启用 `ask-user`（默认配置已启用）后，模型可调用 `ask_user` 工具弹出提问对话框，支持自由输入、单选/多选（`options` + `multiple: true`），以及通过 `questions[]` 一次提出多道题；回答作为工具结果返回模型。
 
 如果 `run_js` 报执行器启动超时，检查 `plugins/js-sandbox/runner.html` 和 `runner.js` 是否随站点部署。自定义 CSP 需允许父页面嵌入同源执行器；执行器自身的策略允许 Blob Worker 和 JS 求值。若父页面使用 COEP，`runner.html` 也需要对应的 COEP（`server.py` 和 `/coi` 会自动加头）。
@@ -79,7 +79,7 @@ GitHub 文件镜像可在 GUI 填 `https://mirror.example/{url}`，其中 `{url}
   "apiVersion": 1,
   "plugins": ["neolapis-ui", "js-sandbox", "workspace-tools", "web-fetch", "provider-openai", { "source": "./my-plugin/plugin.json", "options": { "label": "工具面板" } }],
   "runtime": "js-sandbox",
-  "workspace": { "id": "demo", "env": { "MODE": "development" }, "network": { "enabled": true, "origins": ["https://example.com"] } },
+  "workspace": { "id": "demo", "env": { "MODE": "development", "maxTextFileBytes": "2097152" }, "network": { "enabled": true, "origins": ["https://example.com"] } },
   "providers": [{ "id": "ollama", "label": "Ollama", "provider": "openai", "baseUrl": "http://localhost:11434/v1", "model": "qwen3" }],
   "settings": { "theme": "light" },
   "layout": {
