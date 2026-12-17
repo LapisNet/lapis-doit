@@ -65,6 +65,10 @@ export async function activate(api) {
       await runtime().createDirectory(path);
       return `Created directory ${path}`;
     }, true);
+    tool('delete_directory', 'Recursively delete a directory in the workspace and all of its contents.', { path: 'Directory path in /workspace' }, async ({ path }) => {
+      await runtime().deleteDirectory(path);
+      return `Deleted directory ${path}`;
+    }, true);
     tool('edit_file', 'Replace an exact snippet in a workspace text file.', { path: 'Path in /workspace', target: 'Exact existing text', replacement: 'New text' }, async ({ path, target, replacement }) => {
       const text = await runtime().readFile(path);
       if (!target || !text.includes(target)) throw new Error('没有找到要替换的片段');
