@@ -46,3 +46,44 @@
   height: 18px;
   background: url('./monogram.svg') center / contain no-repeat;
 }
+.thinking-box {
+  background: var(--bg-elevated);
+  border-color: var(--border);
+}
+.thinking-toggle:hover {
+  background: var(--bg-panel);
+}
+.thinking-chevron, .thinking-action {
+  color: var(--accent);
+}
+.code-block-head, .msg-body th {
+  background: var(--bg-panel);
+}
+.msg-body blockquote {
+  border-left-color: var(--accent);
+  background: var(--bg-elevated);
+}
+.attachment-chip, .msg-media-image, .msg-media-audio, .msg-media-video, .msg-media-file {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+}
+.composer-card.is-dragging {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--bg-card) 88%, var(--accent-soft));
+}
+.modality-badge {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.media-lightbox {
+  background: var(--bg-card);
+  border-color: var(--border-strong);
+}
+.media-lightbox-bar {
+  background: var(--bg-panel);
+}
+.msg-action-btn:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}

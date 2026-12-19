@@ -3,7 +3,10 @@ import { NativeMCPClient } from './client.js';
 export function activate(api) {
   let client;
   const connect = async (url, token) => {
-    const next = new NativeMCPClient();
+    const fetcher = typeof api.fetch === 'function'
+      ? (target, init) => api.fetch(target, init, { kind: 'mcp' })
+      : undefined;
+    const next = new NativeMCPClient(fetcher);
     next.configure(url, token);
     client = next;
     return next.connect();

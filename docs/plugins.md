@@ -192,8 +192,8 @@ await api.addStyle('./panel.css');
 | `base-ui:panel` | 主面板切换为 `chat`、`files` 或 `terminal`，其他占用聊天区域的面板应收起 |
 | `local-files:directory` | 本机目录显示名称或未选择提示 |
 | `local-files:updated` | 同步写入工作区的相对文件路径 |
-| `turn:start` / `turn:end` | 开始时 `{ text }`，结束时无参数 |
-| `message` | 模型回复记录，可能含 `tool_calls` |
+| `turn:start` / `turn:end` | 开始时 `{ text, content, retry? }`，结束时无参数 |
+| `message` | 模型回复记录，可能含 `tool_calls`、`thinking`、`thinkingDurationMs` 与多模态 `content` |
 | `tool:result` | `{ name, result, status }` |
 | `note` | 经典界面显示的提示字符串 |
 
@@ -222,16 +222,53 @@ api.registerTool({
 
 `schema.function.name` 是模型看到的名称。`run` 可返回字符串或可 JSON 序列化的值；失败时抛异常。写文件、执行代码、联网等有副作用的工具应设 `approval: true` 并向异步操作传递 `signal`；权限为「默认许可」时不弹审批框，「需要审批」时显示确认框。需要向用户提问的工具可调用 `api.service('base-ui/v1').prompt()`（参考 `plugins/ask-user`）。`api.registerToolSource(name, () => tools)` 注册同步返回工具数组的动态来源，适用于 MCP。不要在每轮模型请求时重复注册工具。
 
+### 请求拦截器与 `api.fetch`
+
+宿主提供统一的三层洋葱模型拦截 API，支持在 `http`、`model`、`tool` 三个作用域按优先级（`priority` 降序、同优先级按注册顺序）串联执行：
+
+- `api.registerInterceptor(name, handlerOrSpec, options?)`：返回注销函数；宿主销毁或切换时自动清空，同一实例内重复 `name` 会抛错，单个拦截器多次调用 `next()` 会抛错。
+  - 函数简写：`api.registerInterceptor('my-http', async (ctx, next) => next(), { scope: 'http', priority: 0, kinds?: ['model:chat'] })`（`scope` 默认 `'http'`，可选 `'http' | 'model' | 'tool'`）。
+  - 多钩子对象：`api.registerInterceptor('my-audit', { priority: 0, kinds?: string[], http?, model?, tool? })`。
+- `api.interceptors()`：返回已注册拦截器的只读元数据数组 `{ name, pluginId, scopes, priority, kinds }`。
+- `api.fetch(input, init = {}, meta = {})`：经过 `http` 拦截器链后调用原生 `fetch()`。
+  - `ctx` 包含 `{ url, method, headers (Headers), body, json, signal, credentials, redirect, meta }`。当 `body` 为 JSON 字符串时读取 `ctx.json` 会自动解析；原地修改或重新赋值 `ctx.json` 会自动同步回请求体（除非显式重新赋值 `ctx.body`）。
+  - 支持 `meta.kind` 过滤（`kinds` 仅过滤 `http` 作用域，内置调用包括 `'model:list'`、`'model:chat'`、`'web-fetch'`、`'mcp'`）、`meta.bypassInterceptors === true` 跳过拦截器、以及基于 `meta._activeInterceptors` 的重入保护。
+  - 拦截器不调用 `next()` 而直接返回 `Response` 时会短路真实网络请求。
+  - **安全不变量**：原生 `fetch()` 发出前宿主始终校验 `httpUrl(ctx.url)` 并执行原始 `meta.validateUrl?.(finalUrl)`（不可被拦截器从 `ctx.meta` 删除）。`plugins/network.js` 通过 `validateUrl` 在拦截器改写 URL 后再次校验工作区网络白名单，防止绕过。
+- **`model` 拦截器**：在 `context-manager` 准备完消息后、`provider.streamChat` 前执行，`ctx` 为 `{ provider, settings, systemPrompt, messages, tools, headers, extraBody, signal, meta }`。`headers` 与 `extraBody` 会透传给提供商；不调用 `next()` 并直接返回 `{ content, thinking, tool_calls, images, usage }` 时会短路请求并同步驱动 UI 思考/流式回调。
+- **`tool` 拦截器**：在解析完参数后、**工具审批弹窗之前**执行，`ctx` 为 `{ name, callId, args, summary, approval, signal, meta }`。前段可改写 `args` / `summary` 或把 `approval` 升级为 `true`（若工具本身 `approval: true` 则不可降级为 `false`）；用户审批看到的是最终 `ctx.args`；后段可转换工具返回值。
+
+```js
+api.registerInterceptor('my-auth-header', {
+  priority: 10,
+  kinds: ['model:chat'],
+  async http(ctx, next) {
+    ctx.headers.set('X-Client', 'PortaCode');
+    if (ctx.json) ctx.json.temperature ??= 0.2;
+    return next();
+  },
+  async model(ctx, next) {
+    ctx.systemPrompt += '\n请用简洁的中文回答。';
+    return next();
+  },
+  async tool(ctx, next) {
+    const result = await next();
+    return typeof result === 'string' ? result : result;
+  },
+});
+```
+
 ### 提供商、执行环境和会话
 
 `api.agent.forkSession(id)` 复制指定会话的完整消息记录并切换到新分支，沿用同一个工作区，不重新执行工具。
 
-- `api.registerProvider(id, adapter)`：适配器提供 `label`、`streamChat({ settings, messages, signal, tools, systemPrompt, onThinking, onDelta })`，可选 `fetchModels({ baseUrl, apiKey })` 和 `fetchModelInfo({ baseUrl, apiKey })`。`fetchModels` 返回模型 ID 数组；`fetchModelInfo` 返回 `{ models, contexts }`，其中 `contexts` 是模型 ID 到上下文窗口 token 数的映射（未知时省略），基础界面会优先调用它并保存到 `settings.modelContextWindows`。流式回调参数为 `(增量, 累积内容)`，最终返回 `{ content, thinking, tool_calls }`。参考 [模型传输层](../plugins/model-client.js)。通过 `api.provider(id)`、`api.providers()` 查询。
+- `api.registerProvider(id, adapter)`：适配器提供 `label`、`streamChat({ settings, messages, signal, tools, systemPrompt, headers, extraBody, onThinking, onDelta })`，可选 `defaultModalities`、`fetchModels({ baseUrl, apiKey })` 和 `fetchModelInfo({ baseUrl, apiKey })`。`fetchModels` 返回模型 ID 数组；`fetchModelInfo` 返回 `{ models, contexts, modalities }`，其中 `contexts` 是模型 ID 到上下文窗口 token 数的映射，`modalities` 是模型 ID 到 `{ input: string[], output: string[] }` 的映射（可由 `js/core/messages.js` 的 `inferModalitiesFromEntry` 解析，未知时省略），基础界面会保存到 `settings.modelContextWindows` 与 `settings.modelModalities`；预设配置 `settings.modelModalities[modelId]` 也支持数组简写如 `["text", "image"]`。流式回调参数为 `(增量, 累积内容)`，最终返回 `{ content, thinking, tool_calls, images?, usage? }`。参考 [模型传输层](../plugins/model-client.js) 与内置 `provider-openai`、`provider-anthropic`、`provider-gemini`。通过 `api.provider(id)`、`api.providers()` 查询。
+- **多模态消息与思考持久化**：共享纯函数工具见 [`js/core/messages.js`](../js/core/messages.js)。纯文本用户消息保持 `content: string`；含附件时使用标准 `ContentPart[]`（支持 `{ type: 'text', text }`、`{ type: 'image', mediaType, data?, url?, name?, size? }`、`{ type: 'audio', mediaType, format, data?, url?, name?, size? }`、`{ type: 'video', mediaType, data?, url?, name?, size? }`、`{ type: 'file', mediaType, name, data?, url?, size? }`），导入兼容 OpenAI `image_url` / `input_audio` / `file` 与 Anthropic `image` / `document`。助手消息可选保存 `thinking`（字符串）与 `thinkingDurationMs`（非负毫秒数）；模型输出图片时保存为 `assistant.content` 中的 `image` 块；只有 `thinking` 而正文为空时也会保留记录。向模型发送上下文时会剥离 `thinking`，且 `context-manager` 按媒体块估算 token 而不对 base64 字符串计数。
 - `api.registerRuntime(id, runtime)` 注册执行环境；`api.runtime(id)` 按 ID 查询，`api.runtimes()` 返回 `[id, runtime]` 条目迭代器。`api.runtime()` 获取当前环境，依赖最终选择的插件应在 `afterMount` 或之后调用。面板显式选择优先；否则宿主优先选用最后启用的运行时，再回退到保存的选择、配置默认值或第一个可用环境。
 - 内置运行时提供 `label`、`language`、`example`、`instructions`、`run(code, { signal })` 和共享工作区接口 `readFile(path)`、`writeFile(path, content)`、`readBytes(path)`、`writeBytes(path, bytes)`、`fileSize(path)`、`listFiles(dir)`、`listDirectory(path)`、`createDirectory(path)`、`deleteDirectory(path)`、`deleteFile(path)`、`sync()`。`js-sandbox` 的 `run_js` 额外注入异步 `require(path)`，可从 `/workspace` 加载 CommonJS 风格模块（`module.exports` / `exports`），并支持模块内相对 require。路径限制在 `/workspace` 内。PortaBox 在命令前复制工作区，在返回结果前同步普通文件和目录的变化；发现并发文件修改时会报告冲突。
 - `run` 返回 `{ stdout, stderr, exitCode }`。`workspace-tools` 按 `language === 'shell'` 选择 `bash`，其他情况使用 `run_js`。其他语言应配套注册对应工具。
 - `api.store`：工作区底层持久化存储，提供 `readFile`、`writeFile`、`deleteFile`、`listAllFiles`、`exportAllEntries`。
-- `api.agent`：`sessions()`、`history(id?)` 查询会话；`importSessions([messages, ...])` 批量新建会话并返回 ID 数组，不切换会话；`newSession()`、`selectSession(id)`、`renameSession(id, name)`、`deleteSession(id)`、`clear()`、`replaceHistory(messages)` 管理会话；`submit(text, view)`、`stop()` 控制生成。基础界面的插件命令已在 `agent.task()` 中执行，不能再嵌套调用会获取任务锁的操作；会话切换可由独立按钮触发。自定义视图可参考 [基础界面](../plugins/base-ui/index.js) 的 `agent.submit` 调用。
+- `api.agent`：`sessions()`、`history(id?)` 查询会话；`importSessions([messages, ...])` 批量新建会话并返回 ID 数组，不切换会话；`newSession()`、`selectSession(id)`、`renameSession(id, name)`、`deleteSession(id)`、`clear()`、`replaceHistory(messages)` 管理会话；`submit(input, view)`（`input` 可为 `string`、`{ text?, parts? }` 或 `ContentPart[]`）、`retryLast(view)`（定位最后一条 `user` 消息，截断其后的 `assistant`/`tool` 记录并保留 `local_tool`，不重复插入用户消息后重新执行模型循环）、`stop()` 控制生成。基础界面的插件命令已在 `agent.task()` 中执行，不能再嵌套调用会获取任务锁的操作；会话切换可由独立按钮触发。自定义视图可参考 [基础界面](../plugins/base-ui/index.js) 的 `agent.submit` 调用。
 - 启用 `context-manager` 后，`api.service('context-manager/v1')` 提供 `prepare(messages, { settings, systemPrompt, tools })`、`compact(messages, options)` 和 `estimate(messages)`。Agent 每次请求模型前调用 `prepare`，返回 `{ messages, compacted }` 以自动压缩较早上下文；`/compact` 通过 `api.agent.replaceHistory()` 写回摘要，`/continue` 通过 `context.view` 继续生成。`settings.contextWindow` 为 `0` 或未设置时，优先使用 `settings.modelContextWindows[settings.model]` 的 95%，取不到时回退到默认窗口。
 - `api.settings()` 读取有效设置，`api.updateSettings(patch)` 浅合并并保存本地覆盖，`api.resetSettings()` 清除本地覆盖。插件自己的选项优先放在 `api.options`。不要将完整设置对象写入日志或工具返回值。
 

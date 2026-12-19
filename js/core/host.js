@@ -66,6 +66,180 @@ export class PluginHost {
     const mounts = [];
     const ready = [];
     const registries = Object.fromEntries(['commands', 'providers', 'runtimes', 'tools', 'toolSources', 'services', 'views'].map((key) => [key, new Map()]));
+    const interceptorRegistry = new Map();
+    let nextInterceptorSeq = 0;
+    const INTERCEPTOR_SCOPES = new Set(['http', 'model', 'tool']);
+    const registerInterceptor = (pluginId, name, handlerOrSpec, options = {}) => {
+      if (typeof name !== 'string' || !name.trim()) throw new Error('无效的拦截器名称');
+      if (interceptorRegistry.has(name)) throw new Error(`重复的 interceptors 注册：${name}`);
+      const hooks = {};
+      if (typeof handlerOrSpec === 'function') {
+        const scope = options.scope || 'http';
+        if (!INTERCEPTOR_SCOPES.has(scope)) throw new Error(`无效的拦截器作用域：${scope}`);
+        hooks[scope] = handlerOrSpec;
+      } else if (handlerOrSpec && typeof handlerOrSpec === 'object' && !Array.isArray(handlerOrSpec)) {
+        for (const scope of INTERCEPTOR_SCOPES) {
+          if (handlerOrSpec[scope] !== undefined) {
+            if (typeof handlerOrSpec[scope] !== 'function') throw new Error(`拦截器 ${name} 的 ${scope} 钩子必须是函数`);
+            hooks[scope] = handlerOrSpec[scope];
+          }
+        }
+        if (!Object.keys(hooks).length) throw new Error(`拦截器 ${name} 至少需要一个 http、model 或 tool 钩子`);
+      } else {
+        throw new Error(`拦截器 ${name} 必须是函数或包含钩子的对象`);
+      }
+      const rawPriority = options.priority ?? (typeof handlerOrSpec === 'object' ? handlerOrSpec.priority : undefined) ?? 0;
+      if (typeof rawPriority !== 'number' || !Number.isFinite(rawPriority)) {
+        throw new Error(`拦截器 ${name} 的 priority 必须是有限数字`);
+      }
+      const rawKinds = options.kinds ?? (typeof handlerOrSpec === 'object' ? handlerOrSpec.kinds : undefined);
+      if (rawKinds !== undefined && rawKinds !== null &&
+          (!Array.isArray(rawKinds) || rawKinds.some((k) => typeof k !== 'string' || !k.trim()))) {
+        throw new Error(`拦截器 ${name} 的 kinds 必须是字符串数组`);
+      }
+      const entry = {
+        name,
+        pluginId,
+        scopes: Object.keys(hooks),
+        hooks,
+        priority: rawPriority,
+        kinds: Array.isArray(rawKinds) ? [...rawKinds] : null,
+        seq: nextInterceptorSeq++,
+      };
+      interceptorRegistry.set(name, entry);
+      return () => { if (interceptorRegistry.get(name) === entry) interceptorRegistry.delete(name); };
+    };
+    const listInterceptors = () => [...interceptorRegistry.values()].map(({ name, pluginId, scopes, priority, kinds }) => ({
+      name,
+      pluginId,
+      scopes: [...scopes],
+      priority,
+      kinds: kinds ? [...kinds] : null,
+    }));
+    const runInterceptorChain = async (scope, ctx, terminal, beforeNext) => {
+      if (!ctx.meta || typeof ctx.meta !== 'object') ctx.meta = {};
+      const active = ctx.meta._activeInterceptors instanceof Set
+        ? ctx.meta._activeInterceptors
+        : (ctx.meta._activeInterceptors = new Set());
+      const kind = ctx.meta.kind;
+      const list = [...interceptorRegistry.values()]
+        .filter((entry) => typeof entry.hooks[scope] === 'function'
+          && !active.has(entry.name)
+          && (scope !== 'http' || !entry.kinds || !entry.kinds.length || (kind != null && entry.kinds.includes(kind))))
+        .sort((a, b) => (b.priority - a.priority) || (a.seq - b.seq));
+      const dispatch = async (index) => {
+        if (index >= list.length) {
+          beforeNext?.();
+          return await terminal();
+        }
+        const entry = list[index];
+        let called = false;
+        const next = async () => {
+          if (called) throw new Error(`拦截器 ${entry.name} 多次调用了 next()`);
+          called = true;
+          beforeNext?.();
+          return await dispatch(index + 1);
+        };
+        active.add(entry.name);
+        try {
+          return await entry.hooks[scope](ctx, next);
+        } finally {
+          active.delete(entry.name);
+        }
+      };
+      return await dispatch(0);
+    };
+    const createFetch = (pluginId) => async (input, init = {}, meta = {}) => {
+      const base = globalThis.location?.href;
+      const isRequest = typeof Request !== 'undefined' && input instanceof Request;
+      const rawUrl = isRequest ? input.url : (input instanceof URL ? input.href : String(input));
+      const resolvedUrl = httpUrl(rawUrl, base).href;
+      const headers = new Headers(isRequest ? input.headers : undefined);
+      if (init.headers) {
+        new Headers(init.headers).forEach((value, key) => headers.set(key, value));
+      }
+      const requestMethod = isRequest ? input.method : 'GET';
+      const requestSignal = isRequest ? input.signal : undefined;
+      const requestCredentials = isRequest ? input.credentials : undefined;
+      const requestRedirect = isRequest ? input.redirect : undefined;
+      let bodyValue = init.body !== undefined ? init.body : (isRequest ? input.body ?? undefined : undefined);
+      let jsonParsed = false;
+      let jsonValue;
+      let jsonBaseline;
+      const syncJsonToBody = () => {
+        if (jsonParsed && jsonValue !== undefined) {
+          const current = JSON.stringify(jsonValue);
+          if (current !== jsonBaseline) {
+            bodyValue = current;
+            jsonBaseline = current;
+          }
+        }
+      };
+      const activeSet = meta._activeInterceptors instanceof Set ? new Set(meta._activeInterceptors) : new Set();
+      const ctx = {
+        url: resolvedUrl,
+        method: (init.method || requestMethod || 'GET').toUpperCase(),
+        headers,
+        get body() { return bodyValue; },
+        set body(value) {
+          bodyValue = value;
+          jsonParsed = false;
+          jsonValue = undefined;
+          jsonBaseline = undefined;
+        },
+        get json() {
+          if (!jsonParsed) {
+            jsonParsed = true;
+            if (typeof bodyValue === 'string') {
+              const trimmed = bodyValue.trim();
+              if (trimmed && (trimmed.startsWith('{') || trimmed.startsWith('['))) {
+                try {
+                  jsonValue = JSON.parse(bodyValue);
+                  jsonBaseline = JSON.stringify(jsonValue);
+                } catch {
+                  jsonValue = undefined;
+                  jsonBaseline = undefined;
+                }
+              }
+            }
+          }
+          return jsonValue;
+        },
+        set json(value) {
+          jsonParsed = true;
+          jsonValue = value;
+          if (value === undefined) {
+            bodyValue = undefined;
+            jsonBaseline = undefined;
+          } else {
+            bodyValue = JSON.stringify(value);
+            jsonBaseline = bodyValue;
+            if (!headers.has('content-type')) headers.set('content-type', 'application/json');
+          }
+        },
+        signal: init.signal ?? requestSignal,
+        credentials: init.credentials ?? requestCredentials,
+        redirect: init.redirect ?? requestRedirect,
+        meta: { kind: 'custom', pluginId, ...meta, _activeInterceptors: activeSet },
+      };
+      const validateUrl = typeof meta.validateUrl === 'function' ? meta.validateUrl : null;
+      const terminal = async () => {
+        syncJsonToBody();
+        const finalUrl = httpUrl(ctx.url, base).href;
+        if (validateUrl) await validateUrl(finalUrl);
+        const fetchInit = {
+          method: ctx.method,
+          headers: ctx.headers,
+        };
+        if (ctx.body !== undefined) fetchInit.body = ctx.body;
+        if (ctx.signal !== undefined) fetchInit.signal = ctx.signal;
+        if (ctx.credentials !== undefined) fetchInit.credentials = ctx.credentials;
+        if (ctx.redirect !== undefined) fetchInit.redirect = ctx.redirect;
+        return await globalThis.fetch(finalUrl, fetchInit);
+      };
+      if (meta.bypassInterceptors === true) return await terminal();
+      return await runInterceptorChain('http', ctx, terminal, syncJsonToBody);
+    };
     const events = new EventTarget();
     const store = new WorkspaceOPFS(config.workspace.id);
     const preset = { ...DEFAULT_SETTINGS, ...config.settings };
@@ -81,6 +255,7 @@ export class PluginHost {
     const notify = (name, detail) => events.dispatchEvent(new CustomEvent(name, { detail }));
     const dispose = () => {
       controller.abort();
+      interceptorRegistry.clear();
       for (const fn of cleanups.reverse()) {
         try { fn(); } catch (error) { console.error(error); }
       }
@@ -110,13 +285,21 @@ export class PluginHost {
       provider: (id) => registries.providers.get(id), runtime: (id = config.runtime) => registries.runtimes.get(id),
       runtimes: () => registries.runtimes.entries(),
       service: (id) => registries.services.get(id), manager: this.manager,
+      interceptors: listInterceptors,
+      fetch: createFetch(null),
       resetSettings: () => { saveSettings({}); overrides = {}; notify('settings', settings()); return settings(); },
       on(name, handler) {
         const listener = (event) => handler(event.detail);
         events.addEventListener(name, listener, { signal: controller.signal });
       },
     };
-    const agent = createAgent({ ...shared, tools: registries.tools, toolSources: () => registries.toolSources.values() });
+    const agent = createAgent({
+      ...shared,
+      tools: registries.tools,
+      toolSources: () => registries.toolSources.values(),
+      runModelInterceptors: (ctx, terminal) => runInterceptorChain('model', ctx, terminal),
+      runToolInterceptors: (ctx, terminal) => runInterceptorChain('tool', ctx, terminal),
+    });
     shared.agent = agent;
     const defaultLayout = { template: null };
     const place = (html, base, spec) => {
@@ -147,6 +330,9 @@ export class PluginHost {
           registerToolSource: (name, source) => register('toolSources', name, source),
           registerService: (name, service) => register('services', name, service),
           registerView: (name, mount) => register('views', name, mount),
+          registerInterceptor: (name, handlerOrSpec, options) => registerInterceptor(manifest.id, name, handlerOrSpec, options),
+          interceptors: listInterceptors,
+          fetch: createFetch(manifest.id),
           defaultLayout: (path, view) => {
             if (defaultLayout.template) return;
             defaultLayout.template = asset(path);

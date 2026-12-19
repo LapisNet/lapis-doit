@@ -67,6 +67,7 @@
         <!-- Floating Rounded Composer Card -->
         <form class="composer-card" id="composer-form">
           <div id="composer-workspace"></div>
+          <div id="composer-attachments" class="composer-attachments hidden" aria-label="待发送附件"></div>
           <div class="composer-input-wrap">
             <textarea
               id="prompt-input"
@@ -80,9 +81,12 @@
           <!-- Integrated Bottom Toolbar (Model Picker + Codex Effort Bar + Send) -->
           <div class="composer-toolbar">
             <div class="toolbar-left">
+              <button type="button" class="icon-btn attach-btn" id="btn-attach" title="添加附件（图片 / 音频 / 视频 / PDF / 文本）" aria-label="添加附件">📎</button>
+              <input type="file" id="attachment-input" multiple hidden>
               <select id="quick-model-select" class="quick-select" title="快捷切换模型">
                 <option value="">未配置模型</option>
               </select>
+              <button type="button" class="model-modality-badges" id="model-modality-badges" title="当前模型支持的输入模态（点击打开设置调整）" aria-label="当前模型输入模态"></button>
 
               <div class="permission-bar" id="permission-bar" role="radiogroup" aria-label="工具权限" title="工具权限模式">
                 <span class="permission-label">权限</span>
@@ -114,7 +118,10 @@
 
         <div class="status-strip">
           <span id="status-text">就绪 · 输入 /help 查看命令</span>
-          <span id="coi-status" class="dim"></span>
+          <span class="status-right">
+            <span id="context-usage" class="dim"></span>
+            <span id="coi-status" class="dim"></span>
+          </span>
         </div>
       </div>
     </footer>
@@ -184,6 +191,25 @@
             <span>当前模型名称 (可留空或手动微调)</span>
             <input type="text" id="cfg-model" placeholder="deepseek-chat / gpt-4o-mini / claude-sonnet-4-20250514" />
           </label>
+          <div class="model-modalities-field" id="cfg-modalities-field">
+            <div class="model-modalities-head">
+              <span>当前模型输入模态</span>
+              <span id="cfg-modalities-source" class="dim modality-source"></span>
+              <button type="button" class="link-btn hidden" id="btn-reset-modalities">恢复自动</button>
+            </div>
+            <div class="modality-readout">
+              <code id="cfg-modalities-model" class="modality-model-name">未选择模型</code>
+              <code id="cfg-modalities-summary" class="modality-summary">Input: [text]</code>
+            </div>
+            <div class="modality-checkboxes" role="group" aria-label="当前模型输入模态">
+              <label class="checkbox-row modality-check is-fixed"><input type="checkbox" checked disabled data-modality-fixed="text"><span>text (文本)</span></label>
+              <label class="checkbox-row modality-check"><input type="checkbox" data-modality-input="image"><span>image (图片)</span></label>
+              <label class="checkbox-row modality-check"><input type="checkbox" data-modality-input="audio"><span>audio (音频)</span></label>
+              <label class="checkbox-row modality-check"><input type="checkbox" data-modality-input="video"><span>video (视频)</span></label>
+              <label class="checkbox-row modality-check"><input type="checkbox" data-modality-input="file"><span>file (PDF)</span></label>
+            </div>
+            <div class="modality-model-list hidden" id="cfg-modalities-list" aria-label="各模型输入模态"></div>
+          </div>
         </fieldset>
 
         <fieldset>

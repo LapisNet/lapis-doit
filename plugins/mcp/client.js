@@ -5,7 +5,8 @@
  */
 
 export class NativeMCPClient {
-  constructor() {
+  constructor(fetcher = (url, init) => globalThis.fetch(url, init)) {
+    this.fetcher = typeof fetcher === 'function' ? fetcher : (url, init) => globalThis.fetch(url, init);
     this.url = '';
     this.token = '';
     this.sessionId = null;
@@ -36,7 +37,8 @@ export class NativeMCPClient {
       headers['Mcp-Session-Id'] = this.sessionId;
     }
 
-    const res = await fetch(this.url, {
+    const fetcher = this.fetcher;
+    const res = await fetcher(this.url, {
       method: 'POST',
       signal,
       headers,

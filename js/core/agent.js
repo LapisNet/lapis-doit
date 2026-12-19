@@ -1,15 +1,56 @@
 import { loadSessions, saveSessions } from '../storage.js';
+import { messageSummaryText, messageText, normalizeContentPart, validMessage } from './messages.js';
 
 const quiet = () => {};
 const nullView = { thinking: quiet, delta: quiet, finish: quiet, result: quiet };
 
-function validMessage(message) {
-  if (!message || !['user', 'assistant', 'tool', 'local_tool', 'system'].includes(message.role)) return false;
-  if (typeof message.content !== 'string' && !(message.role === 'assistant' && message.content === null && message.tool_calls?.length)) return false;
-  if (message.role === 'tool' && typeof message.tool_call_id !== 'string') return false;
-  return message.tool_calls == null || (message.role === 'assistant' && Array.isArray(message.tool_calls) &&
-    message.tool_calls.every((call) => typeof call?.id === 'string' && typeof call.function?.name === 'string' &&
-      typeof call.function.arguments === 'string'));
+function normalizeUserInput(input) {
+  if (typeof input === 'string') return input;
+  if (Array.isArray(input)) {
+    const parts = input.map(normalizeContentPart).filter(Boolean);
+    const hasAttachment = parts.some((part) => part.type !== 'text');
+    if (!hasAttachment) return parts.map((part) => part.text).join('\n');
+    return parts;
+  }
+  if (input && typeof input === 'object') {
+    const text = typeof input.text === 'string' ? input.text : '';
+    const rawParts = Array.isArray(input.parts) ? input.parts.map(normalizeContentPart).filter(Boolean) : [];
+    const hasAttachment = rawParts.some((part) => part.type !== 'text');
+    if (!hasAttachment) {
+      if (!rawParts.length) return text;
+      const chunks = [];
+      if (text) chunks.push(text);
+      for (const part of rawParts) {
+        if (part.text) chunks.push(part.text);
+      }
+      return chunks.join('\n');
+    }
+    return [...(text ? [{ type: 'text', text }] : []), ...rawParts];
+  }
+  return String(input ?? '');
+}
+
+function titleFromContent(content) {
+  return messageSummaryText(content).trim().replace(/\s+/g, ' ').slice(0, 32);
+}
+
+function normalizeAssistantContent(reply) {
+  const replyImages = Array.isArray(reply?.images)
+    ? reply.images.map(normalizeContentPart).filter(Boolean)
+    : [];
+  if (Array.isArray(reply?.content)) {
+    const parts = reply.content.map(normalizeContentPart).filter(Boolean);
+    if (replyImages.length) parts.push(...replyImages);
+    return parts;
+  }
+  if (replyImages.length) {
+    const parts = [];
+    const text = typeof reply?.content === 'string' ? reply.content : '';
+    if (text) parts.push({ type: 'text', text });
+    parts.push(...replyImages);
+    return parts;
+  }
+  return typeof reply?.content === 'string' ? reply.content : '';
 }
 
 export function createAgent(api) {
@@ -47,6 +88,181 @@ export function createAgent(api) {
     }
     return tools;
   };
+  const runLoop = async (messages, view, { limit, provider, settings, systemPrompt, signal }) => {
+    const permissionMode = () => {
+      const currentSettings = api.settings();
+      if (currentSettings.permissionMode === 'allow' || currentSettings.permissionMode === 'ask') return currentSettings.permissionMode;
+      return currentSettings.autoApprove ? 'allow' : 'ask';
+    };
+    const runModel = api.runModelInterceptors || ((ctx, fn) => fn());
+    const runTool = api.runToolInterceptors || ((ctx, fn) => fn());
+    let used = 0;
+    let contextNotified = false;
+    while (true) {
+      signal.throwIfAborted();
+      const tools = listTools();
+      const toolSchemas = [...tools.values()].map((t) => t.schema);
+      const output = view.assistant?.() || nullView;
+      const visible = messages.filter((message) => message.role !== 'local_tool');
+      const context = api.service?.('context-manager/v1');
+      let requestMessages = visible;
+      if (context?.prepare) {
+        const managed = await context.prepare(visible, { settings, systemPrompt, tools: toolSchemas, signal });
+        requestMessages = Array.isArray(managed) ? managed : managed?.messages ?? visible;
+        if (!contextNotified && managed?.compacted) {
+          contextNotified = true;
+          view.note?.('上下文接近上限，已自动压缩较早消息后继续。可使用 /compact 手动压缩。');
+        }
+      }
+      let thinkingStart = 0;
+      let thinkingEnd = 0;
+      let thinkingLocked = false;
+      const onThinking = (_, full) => {
+        const now = Date.now();
+        if (!thinkingStart) thinkingStart = now;
+        if (!thinkingLocked) thinkingEnd = now;
+        output.thinking(full);
+      };
+      const onDelta = (_, full) => {
+        if (thinkingStart && !thinkingLocked) {
+          thinkingEnd = Date.now();
+          thinkingLocked = true;
+        }
+        output.delta(full);
+      };
+      const modelCtx = {
+        provider: settings.provider,
+        settings: { ...settings },
+        systemPrompt,
+        messages: structuredClone(requestMessages),
+        tools: structuredClone(toolSchemas),
+        headers: {},
+        extraBody: {},
+        signal,
+        meta: { workspace, sessionId: current().id, kind: 'model' },
+      };
+      let usedTerminal = false;
+      let reply;
+      try {
+        reply = await runModel(modelCtx, async () => {
+          usedTerminal = true;
+          const activeProvider = api.provider(modelCtx.provider) || provider;
+          return await activeProvider.streamChat({
+            settings: modelCtx.settings,
+            messages: modelCtx.messages,
+            signal: modelCtx.signal,
+            tools: modelCtx.tools,
+            systemPrompt: modelCtx.systemPrompt,
+            headers: modelCtx.headers,
+            extraBody: modelCtx.extraBody,
+            onThinking,
+            onDelta,
+          });
+        });
+        if (!usedTerminal && reply) {
+          if (reply.thinking) onThinking(reply.thinking, reply.thinking);
+          const replyText = messageText(reply.content);
+          if (replyText) onDelta(replyText, replyText);
+        }
+      } finally {
+        if (thinkingStart && !thinkingLocked) {
+          thinkingEnd = Date.now();
+          thinkingLocked = true;
+        }
+        output.finish();
+      }
+      const calls = reply.tool_calls || [];
+      const thinking = typeof reply.thinking === 'string' ? reply.thinking : '';
+      const computedDuration = thinkingStart ? Math.max(0, thinkingEnd - thinkingStart) : undefined;
+      const thinkingDurationMs = typeof reply.thinkingDurationMs === 'number' && Number.isFinite(reply.thinkingDurationMs) && reply.thinkingDurationMs >= 0
+        ? reply.thinkingDurationMs
+        : computedDuration;
+      const assistant = { role: 'assistant', content: normalizeAssistantContent(reply) };
+      if (thinking) {
+        assistant.thinking = thinking;
+        if (thinkingDurationMs !== undefined) assistant.thinkingDurationMs = thinkingDurationMs;
+      }
+      if (calls.length) assistant.tool_calls = calls;
+      const displayReply = (thinking && thinkingDurationMs !== undefined && reply.thinkingDurationMs === undefined)
+        ? { ...reply, thinkingDurationMs }
+        : reply;
+      output.result(displayReply, calls);
+      messages.push(assistant);
+      api.notify('message', assistant);
+      if (!calls.length) { await persist(); break; }
+      const pending = calls.map((call) => ({
+        role: 'tool',
+        tool_call_id: call.id,
+        status: 'interrupted',
+        content: 'Tool execution did not complete.',
+      }));
+      messages.push(...pending);
+      await persist();
+      for (const [index, call] of calls.entries()) {
+        const name = call.function.name;
+        const tool = tools.get(name);
+        let args;
+        try { args = JSON.parse(call.function.arguments || '{}') || {}; }
+        catch { args = { raw: call.function.arguments }; }
+        const record = pending[index];
+        const baseApproval = Boolean(tool?.approval);
+        const initialSummary = tool?.summary?.(args) || JSON.stringify(args).slice(0, 80);
+        const toolCtx = {
+          name,
+          callId: call.id,
+          args,
+          summary: initialSummary,
+          approval: baseApproval,
+          signal,
+          meta: { workspace, sessionId: current().id, kind: 'tool' },
+        };
+        let card;
+        let cardShown = false;
+        const ensureCard = () => {
+          if (!cardShown) {
+            cardShown = true;
+            record.summary = toolCtx.summary || tool?.summary?.(toolCtx.args) || JSON.stringify(toolCtx.args).slice(0, 80);
+            card = view.tool?.(name, record.summary);
+          }
+          return card;
+        };
+        let result, status = 'done';
+        try {
+          signal.throwIfAborted();
+          if (used >= limit) throw new Error(`本轮工具调用已达上限（${limit} 次），未执行。`);
+          used++;
+          if (!tool) throw new Error(`未知工具：${name}`);
+          const value = await runTool(toolCtx, async () => {
+            signal.throwIfAborted();
+            const needsApproval = baseApproval || Boolean(toolCtx.approval);
+            if (toolCtx.summary === initialSummary && tool?.summary) {
+              toolCtx.summary = tool.summary(toolCtx.args) || initialSummary;
+            }
+            const activeCard = ensureCard();
+            if (needsApproval && permissionMode() !== 'allow' && !await activeCard?.approve?.(toolCtx.args, signal)) {
+              throw new Error('User denied permission to run this tool.');
+            }
+            signal.throwIfAborted();
+            return await tool.run(toolCtx.args, { signal });
+          });
+          result = typeof value === 'string' ? value : JSON.stringify(value) ?? '';
+        } catch (error) {
+          status = 'error';
+          result = `Error: ${error.message}`;
+        }
+        const activeCard = ensureCard();
+        Object.assign(record, { content: result, status });
+        await persist();
+        activeCard?.output?.(result, status);
+        api.notify('tool:result', { name, result, status });
+      }
+      signal.throwIfAborted();
+      if (used >= limit) {
+        view.note?.(`已达到本轮工具调用上限（${limit} 次）。可在设置中调整。`);
+        break;
+      }
+    }
+  };
   return {
     get busy() { return !!controller || tasks > 0; },
     setPaused(value) { paused = value; },
@@ -64,7 +280,7 @@ export function createAgent(api) {
       if (!Array.isArray(histories) || !histories.length) throw new Error('没有可导入的会话');
       const imported = histories.map((messages, index) => {
         if (!Array.isArray(messages) || !messages.every(validMessage)) throw new Error(`第 ${index + 1} 个会话的 messages 格式无效`);
-        const title = messages.find((message) => message.role === 'user')?.content.trim().replace(/\s+/g, ' ').slice(0, 32);
+        const title = titleFromContent(messages.find((message) => message.role === 'user')?.content);
         return { ...newSession(), title: title || `导入会话 ${index + 1}`, messages: structuredClone(messages) };
       });
       await this.task(() => changeSessions(() => { state.sessions = imported.concat(state.sessions); }));
@@ -126,99 +342,56 @@ export function createAgent(api) {
         output(entry.content, entry.status);
       });
     },
-    async submit(text, view = {}) {
+    async submit(input, view = {}) {
       if (paused || controller || tasks) throw new Error('请等待当前操作完成');
       const settings = api.settings();
       const limit = Number.isSafeInteger(settings.maxToolCalls) && settings.maxToolCalls > 0 ? settings.maxToolCalls : Infinity;
-      let used = 0;
       const provider = api.provider(settings.provider);
       if (!provider || !settings.baseUrl || !settings.model) throw new Error('请先配置可用的模型提供商、API 地址和模型名');
-      const permissionMode = () => {
-        const currentSettings = api.settings();
-        if (currentSettings.permissionMode === 'allow' || currentSettings.permissionMode === 'ask') return currentSettings.permissionMode;
-        return currentSettings.autoApprove ? 'allow' : 'ask';
-      };
       const systemPrompt = `You are PortaCode, a browser-native coding assistant. Inspect existing files before editing. Use the tools available in this workspace. ${api.runtime()?.instructions || ''}`;
-      let contextNotified = false;
+      const userContent = normalizeUserInput(input);
       controller = new AbortController();
       const { signal } = controller;
       try {
         view.busy?.(true);
         const messages = await history();
-        messages.push({ role: 'user', content: text });
+        messages.push({ role: 'user', content: userContent });
         const untitled = !current().title;
-        if (untitled) current().title = text.trim().replace(/\s+/g, ' ').slice(0, 32);
-        view.user?.(text);
-        api.notify('turn:start', { text });
+        if (untitled) current().title = titleFromContent(userContent);
+        view.user?.(userContent);
+        api.notify('turn:start', { text: messageText(userContent), content: userContent });
         await persist();
         if (untitled) api.notify('sessions:changed');
-        while (true) {
-          signal.throwIfAborted();
-          const tools = listTools();
-          const output = view.assistant?.() || nullView;
-          const visible = messages.filter((message) => message.role !== 'local_tool');
-          const context = api.service?.('context-manager/v1');
-          let requestMessages = visible;
-          if (context?.prepare) {
-            const managed = await context.prepare(visible, { settings, systemPrompt, tools: [...tools.values()].map((t) => t.schema), signal });
-            requestMessages = Array.isArray(managed) ? managed : managed?.messages ?? visible;
-            if (!contextNotified && managed?.compacted) {
-              contextNotified = true;
-              view.note?.('上下文接近上限，已自动压缩较早消息后继续。可使用 /compact 手动压缩。');
-            }
-          }
-          let reply;
-          try {
-            reply = await provider.streamChat({
-              settings, messages: requestMessages, signal, tools: [...tools.values()].map((t) => t.schema),
-              systemPrompt,
-              onThinking: (_, full) => output.thinking(full), onDelta: (_, full) => output.delta(full),
-            });
-          } finally { output.finish(); }
-          const calls = reply.tool_calls || [];
-          const assistant = { role: 'assistant', content: reply.content || '' };
-          if (calls.length) assistant.tool_calls = calls;
-          output.result(reply, calls);
-          messages.push(assistant);
-          api.notify('message', assistant);
-          if (!calls.length) { await persist(); break; }
-          const pending = calls.map((call) => ({ role: 'tool', tool_call_id: call.id, status: 'interrupted', content: 'Tool execution did not complete.' }));
-          messages.push(...pending);
-          await persist();
-          for (const [index, call] of calls.entries()) {
-            const name = call.function.name;
-            const tool = tools.get(name);
-            let args;
-            try { args = JSON.parse(call.function.arguments || '{}') || {}; }
-            catch { args = { raw: call.function.arguments }; }
-            const record = pending[index];
-            record.summary = tool?.summary?.(args) || JSON.stringify(args).slice(0, 80);
-            const card = view.tool?.(name, record.summary);
-            let result, status = 'done';
-            try {
-              signal.throwIfAborted();
-              if (used >= limit) throw new Error(`本轮工具调用已达上限（${limit} 次），未执行。`);
-              used++;
-              if (!tool) throw new Error(`未知工具：${name}`);
-              if (tool.approval && permissionMode() !== 'allow' && !await card?.approve?.(args, signal)) throw new Error('User denied permission to run this tool.');
-              signal.throwIfAborted();
-              const value = await tool.run(args, { signal });
-              result = typeof value === 'string' ? value : JSON.stringify(value) ?? '';
-            } catch (error) {
-              status = 'error';
-              result = `Error: ${error.message}`;
-            }
-            Object.assign(record, { content: result, status });
-            await persist();
-            card?.output?.(result, status);
-            api.notify('tool:result', { name, result, status });
-          }
-          signal.throwIfAborted();
-          if (used >= limit) {
-            view.note?.(`已达到本轮工具调用上限（${limit} 次）。可在设置中调整。`);
-            break;
-          }
-        }
+        await runLoop(messages, view, { limit, provider, settings, systemPrompt, signal });
+      } finally {
+        controller = null;
+        view.busy?.(false);
+        api.notify('turn:end');
+      }
+    },
+    async retryLast(view = {}) {
+      if (paused || controller || tasks) throw new Error('请等待当前操作完成');
+      const settings = api.settings();
+      const limit = Number.isSafeInteger(settings.maxToolCalls) && settings.maxToolCalls > 0 ? settings.maxToolCalls : Infinity;
+      const provider = api.provider(settings.provider);
+      if (!provider || !settings.baseUrl || !settings.model) throw new Error('请先配置可用的模型提供商、API 地址和模型名');
+      const systemPrompt = `You are PortaCode, a browser-native coding assistant. Inspect existing files before editing. Use the tools available in this workspace. ${api.runtime()?.instructions || ''}`;
+      const messages = await history();
+      let lastUserIndex = -1;
+      for (let i = messages.length - 1; i >= 0; i--) {
+        if (messages[i].role === 'user') { lastUserIndex = i; break; }
+      }
+      if (lastUserIndex < 0) throw new Error('没有可重试的用户消息');
+      const userContent = messages[lastUserIndex].content;
+      controller = new AbortController();
+      const { signal } = controller;
+      try {
+        view.busy?.(true);
+        const keptLocal = messages.slice(lastUserIndex + 1).filter((m) => m.role === 'local_tool');
+        messages.splice(lastUserIndex + 1, messages.length, ...keptLocal);
+        await persist();
+        api.notify('turn:start', { text: messageText(userContent), content: userContent, retry: true });
+        await runLoop(messages, view, { limit, provider, settings, systemPrompt, signal });
       } finally {
         controller = null;
         view.busy?.(false);

@@ -80,7 +80,12 @@
 .session-nav-row, .icon-btn, .badge, .starter-chip, .composer-card, .permission-bar, .permission-btn, .effort-bar, .effort-btn,
 .model-picker-trigger, .model-picker-options, .model-picker-options button, .btn-send,
 .btn-primary, .btn-secondary, .btn-stop, .tool-card, .tool-output, .tool-approval,
-.msg-user .msg-line, .msg-body pre, .settings-dialog, .slash-popup, .slash-item,
+.msg-user .msg-line, .msg-body pre, .code-block, .copy-code-btn, .md-table-wrap,
+.thinking-box, .thinking-collapse-btn, .attachment-chip, .attachment-icon, .attachment-thumb, .attachment-thumb-btn,
+.msg-media-image, .msg-media-img, .msg-media-img-btn, .msg-media-audio, .msg-media-video, .msg-media-file, .msg-file-icon,
+.media-lightbox, .media-lightbox-body img, .msg-action-btn, .attach-btn, .model-modality-badges, .modality-badge, .modality-source,
+.modality-readout, .modality-model-list, .modality-model-row, .modality-row-tag,
+.settings-dialog, .slash-popup, .slash-item,
 fieldset, label input, label select, #porta-dialog, .porta-plugin-list, .porta-panel-form input,
 #porta-dialog button, .settings-dialog textarea { border-radius: 2px; }
 .icon-btn { background: var(--bg-elevated); color: var(--blue); }
@@ -121,6 +126,24 @@ fieldset, label input, label select, #porta-dialog, .porta-plugin-list, .porta-p
 .neo-shortcuts kbd { padding: 1px 5px; background: var(--bg-code); border: 1px solid var(--border); border-radius: 3px; font: 11px var(--font-mono); }
 .composer-card { border-color: var(--border-strong); background: var(--bg-elevated); box-shadow: var(--shadow-card); }
 .composer-card:focus-within { border-color: var(--accent); box-shadow: 4px 4px var(--neo-shadow); }
+.composer-card.is-dragging { border-color: var(--red); background: var(--red-soft); }
+.thinking-box { background: var(--bg-elevated); border-color: var(--border); }
+.thinking-box[data-thinking-state="expanded"] { border-color: var(--border-strong); }
+.thinking-toggle:hover { background: var(--accent-soft); color: var(--blue); }
+.thinking-chevron, .thinking-action { color: var(--red); }
+.code-block { border-color: var(--border-strong); }
+.code-block-head { background: var(--bg-panel); }
+.md-table-wrap { border-color: var(--border-strong); }
+.msg-body blockquote { border-left-color: var(--red); background: var(--bg-elevated); border-radius: 2px; }
+.attachment-chip { background: var(--bg-card); border-color: var(--border-strong); }
+.attachment-chip.is-unsupported { border-color: var(--red); background: var(--red-soft); }
+.modality-badge { background: var(--red-soft); color: var(--red); }
+.modality-badge.is-text { background: transparent; color: var(--text-muted); }
+.model-modality-badges { background: var(--bg-elevated); border-color: var(--border); }
+.msg-media-image, .msg-media-audio, .msg-media-video, .msg-media-file { background: var(--bg-elevated); border-color: var(--border-strong); }
+.media-lightbox { border-color: var(--border-strong); background: var(--bg-elevated); box-shadow: var(--shadow-card); }
+.media-lightbox-bar { background: var(--bg-panel); }
+.msg-action-btn:hover:not(:disabled) { background: var(--red-soft); color: var(--red); border-color: color-mix(in srgb, var(--red) 35%, transparent); }
 .composer-toolbar, .dialog-header, .porta-panel-header { background: var(--bg-panel); }
 .composer-toolbar { padding: 9px 12px; border-top: 1px solid var(--border); }
 .msg-body, .msg-line { font-family: var(--font-serif); }

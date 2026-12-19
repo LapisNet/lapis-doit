@@ -5,6 +5,8 @@
  * - OPFS (Origin Private File System): persistent workspace files
  */
 
+import { messageText } from './core/messages.js';
+
 const SETTINGS_KEY = 'portacode_settings_v1';
 const FALLBACK_FS_KEY = 'portacode_fallback_fs_v1';
 const DIRECTORY_PREFIX = '\0directory:';
@@ -19,6 +21,9 @@ export const DEFAULT_SETTINGS = {
   apiKey: '',
   model: '',
   availableModels: [],
+  modelContextWindows: {},
+  modelModalities: {},
+  modelModalityOverrides: {},
   reasoningEffort: 'off', // 'off' | 'low' | 'medium' | 'high'
   theme: 'system', // 'system' | 'light' | 'dark'
   permissionMode: 'allow', // 'allow' | 'ask'
@@ -94,7 +99,8 @@ export async function loadSessions(workspace) {
   const legacy = await historyRecord(workspace === 'default' ? 'current' : `workspace:${workspace}`).catch(() => null)
     ?? readLocalHistory(workspace === 'default' ? 'portacode_history_fallback' : `portacode_history_fallback:${workspace}`);
   const messages = Array.isArray(legacy) ? legacy : [];
-  const title = messages.find((message) => message.role === 'user')?.content?.trim().slice(0, 32);
+  const firstUser = messages.find((message) => message.role === 'user');
+  const title = firstUser ? messageText(firstUser.content).trim().slice(0, 32) : '';
   return { active: 'initial', sessions: [{ id: 'initial', title: title || (messages.length ? '旧会话' : ''), messages }] };
 }
 

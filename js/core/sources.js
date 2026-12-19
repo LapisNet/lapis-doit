@@ -125,11 +125,34 @@ export function parseConfig(value) {
   if (maxTextFileBytes !== undefined && (!Number.isSafeInteger(maxTextFileBytes) || maxTextFileBytes <= 0)) {
     throw new Error('settings.maxTextFileBytes 必须是正整数');
   }
+  const modelModalities = value.settings?.modelModalities;
+  if (modelModalities !== undefined) {
+    if (!modelModalities || typeof modelModalities !== 'object' || Array.isArray(modelModalities)) {
+      throw new Error('settings.modelModalities 必须是模型到模态配置的对象映射');
+    }
+    for (const [modelId, spec] of Object.entries(modelModalities)) {
+      if (Array.isArray(spec)) {
+        if (spec.some((m) => typeof m !== 'string')) {
+          throw new Error(`settings.modelModalities.${modelId} 必须是字符串数组或包含 input/output 的对象`);
+        }
+        continue;
+      }
+      if (!spec || typeof spec !== 'object') {
+        throw new Error(`settings.modelModalities.${modelId} 必须是字符串数组或包含 input/output 的对象`);
+      }
+      if (spec.input !== undefined && (!Array.isArray(spec.input) || spec.input.some((m) => typeof m !== 'string'))) {
+        throw new Error(`settings.modelModalities.${modelId}.input 必须是字符串数组`);
+      }
+      if (spec.output !== undefined && (!Array.isArray(spec.output) || spec.output.some((m) => typeof m !== 'string'))) {
+        throw new Error(`settings.modelModalities.${modelId}.output 必须是字符串数组`);
+      }
+    }
+  }
   if (value.runtime != null && typeof value.runtime !== 'string') throw new Error('无效的 runtime');
   if (value.layout != null && (!value.layout || typeof value.layout !== 'object' || typeof value.layout.template !== 'string')) throw new Error('layout.template 必须是 URL');
   if (value.providers != null && (!Array.isArray(value.providers) || value.providers.some((p) =>
     !p || typeof p.id !== 'string' || typeof p.provider !== 'string' || typeof p.baseUrl !== 'string' || !httpUrl(p.baseUrl)))) throw new Error('无效的 providers');
   const settings = Object.fromEntries(Object.entries(value.settings || {}).filter(([key]) =>
-    ['provider', 'baseUrl', 'model', 'theme', 'reasoningEffort', 'mcpUrl', 'portaboxUrl', 'maxToolCalls', 'permissionMode', 'contextWindow', 'maxTextFileBytes'].includes(key)));
+    ['provider', 'baseUrl', 'model', 'theme', 'reasoningEffort', 'mcpUrl', 'portaboxUrl', 'maxToolCalls', 'permissionMode', 'contextWindow', 'maxTextFileBytes', 'modelModalities'].includes(key)));
   return { ...value, settings, workspace, plugins };
 }

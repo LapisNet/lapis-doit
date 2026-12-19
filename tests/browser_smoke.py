@@ -116,6 +116,7 @@ def main():
         send('!console.log("independent skin")')
         expect(page.locator('.tool-output').last).to_contain_text('independent skin')
         send('/config reset')
+        expect(page.locator('#porta-summary')).to_contain_text('当前配置：default')
         expect(page.locator('.neo-workspace-bar')).to_have_count(1)
 
         send('!await fs.writeFile("demo.txt", "hello"); console.log(await fs.readFile("demo.txt"))')
@@ -753,9 +754,636 @@ def main():
         send('/plugin unload terminal')
         expect(terminal_button).to_have_count(0)
         assert not errors, errors
+        run_upgrade_checks(browser, base, root, respond)
         browser.close()
         server.shutdown()
         print('Browser smoke check passed')
+
+
+def run_upgrade_checks(browser, base, root, respond):
+    import base64
+    import struct
+    import zlib
+    screenshot_dir = Path(os.environ.get(
+        'PORTACODE_SCREENSHOT_DIR',
+        '/data/data/com.termux/files/home/.gemini/antigravity-cli/brain/bd97b36c-092d-41a6-bb1a-3b480cb0c296',
+    ))
+    screenshot_dir.mkdir(parents=True, exist_ok=True)
+
+    def make_png(width, height, color_fn):
+        raw = bytearray()
+        for y in range(height):
+            raw.append(0)
+            for x in range(width):
+                r, g, b = color_fn(x, y, width, height)
+                raw.extend((r, g, b))
+        def chunk(tag, data):
+            return struct.pack('>I', len(data)) + tag + data + struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff)
+        ihdr = struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)
+        return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', zlib.compress(bytes(raw), 9)) + chunk(b'IEND', b'')
+
+    # Valid crisp PNGs for multimodal input & model output rendering
+    png_bytes = make_png(160, 100, lambda x, y, w, h: (
+        34 + int(30 * x / w),
+        60 + int(95 * y / h),
+        140 + int(70 * x / w),
+    ))
+    png_b64 = base64.b64encode(png_bytes).decode('ascii')
+    out_png_bytes = make_png(220, 130, lambda x, y, w, h: (
+        220 - int(80 * y / h) if ((x - w // 2) ** 2 + (y - h // 2) ** 2) < 42 ** 2 else 30 + int(45 * x / w),
+        65 + int(40 * x / w) if ((x - w // 2) ** 2 + (y - h // 2) ** 2) < 42 ** 2 else 55 + int(70 * y / h),
+        115 + int(30 * y / h) if ((x - w // 2) ** 2 + (y - h // 2) ** 2) < 42 ** 2 else 118 + int(65 * (w - x) / w),
+    ))
+    out_png_b64 = base64.b64encode(out_png_bytes).decode('ascii')
+    pdf_bytes = b'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 1/Kids[3 0 R]>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n'
+
+    page = browser.new_page(viewport={'width': 1280, 'height': 820})
+    page.set_default_timeout(8000)
+    errors = []
+    seen_requests = []
+    page.on('pageerror', lambda e: (errors.append(str(e)), print('UPGRADE PAGEERROR:', e, flush=True)))
+    page.on('request', lambda r: seen_requests.append(r.url))
+    page.on('dialog', lambda d: d.accept())
+
+    def send(text):
+        field = page.locator('#prompt-input')
+        field.fill(text)
+        field.press('Enter')
+
+    def note(text):
+        expect(page.locator('#transcript')).to_contain_text(text)
+
+    def sse_response(route, events):
+        body = ''.join('data: ' + (e if isinstance(e, str) else json.dumps(e)) + '\n\n' for e in events)
+        respond(route, body, 'text/event-stream')
+
+    def chunked_sse(events):
+        # Emit SSE events with explicit [DONE] omitted on purpose sometimes to test flush
+        return ''.join('data: ' + (e if isinstance(e, str) else json.dumps(e)) + '\n\n' for e in events)
+
+    page.goto(base)
+    expect(page.locator('#sandbox-badge')).to_contain_text('JavaScript')
+    expect(page).to_have_title('✦ PortaCode / NeoLapis')
+
+    # --- 1) /models modality auto-detection + Settings override + unsupported modality guard ---
+    captured_openai = []
+    def openai_chat(route):
+        headers = {k.lower(): v for k, v in route.request.headers.items()}
+        payload = route.request.post_data_json
+        captured_openai.append({'headers': headers, 'body': payload})
+        last_user = next(m for m in reversed(payload['messages']) if m['role'] == 'user')
+        text = last_user['content'] if isinstance(last_user['content'], str) else ' '.join(
+            p.get('text', '') for p in last_user['content'] if p.get('type') == 'text'
+        )
+        if 'MEDIA_TEST' in text:
+            # Verify OpenAI multimodal encoding
+            assert isinstance(last_user['content'], list), last_user['content']
+            types = [p['type'] for p in last_user['content']]
+            assert 'image_url' in types and 'file' in types and 'text' in types, types
+            # Return text + generated image in delta.images
+            sse_response(route, [
+                {'choices': [{'delta': {'content': '已收到图片、PDF 和文本附件。', 'images': [
+                    {'type': 'image_url', 'image_url': {'url': f'data:image/png;base64,{out_png_b64}'}}
+                ]}}], 'usage': {'prompt_tokens': 120, 'completion_tokens': 24, 'total_tokens': 144}},
+                '[DONE]',
+            ])
+            return
+        if 'RETRY_TEST' in text:
+            count = sum(1 for c in captured_openai if 'RETRY_TEST' in str(c['body']['messages']))
+            if count == 1:
+                route.fulfill(status=500, content_type='application/json',
+                              body=json.dumps({'error': {'message': 'temporary fail'}}),
+                              headers={'Access-Control-Allow-Origin': '*'})
+            else:
+                sse_response(route, [
+                    {'choices': [{'delta': {'content': '重试成功回复'}}]},
+                    '[DONE]',
+                ])
+            return
+        if 'THINK_STREAM_SLOW' in text:
+            # Delayed SSE stream via JS mock route? Playwright routes fulfill once; use <think> and long thinking below
+            pass
+        if 'THINK_TAG_TEST' in text:
+            # Split <think> and </think> across chunk boundaries!
+            sse_response(route, [
+                {'choices': [{'delta': {'content': '<thi'}}]},
+                {'choices': [{'delta': {'content': 'nk>先分析表格与列表需求，再检查边界条件。'}}]},
+                {'choices': [{'delta': {'content': '</th'}}]},
+                {'choices': [{'delta': {'content': 'ink>\n# 验证标题\n\n> 这是一段引用文本。\n\n- 第一项\n- *斜体*与~~删除线~~\n\n1. 步骤一\n2. 步骤二\n\n| 项目 | 状态 |\n| --- | --- |\n| 多模态 | 通过 |\n| 思考折叠 | 通过 |\n\n```js\nconsole.log("hi");\n```\n\n<script>window.mdXss=1</script>'}}]},
+                '[DONE]',
+            ])
+            return
+        if 'THINK_NATIVE_TEST' in text:
+            long_thought = '首先梳理核心模块边界与安全约束。' + ('逐步验证状态机、流式渲染与历史持久化。' * 20)
+            sse_response(route, [
+                {'choices': [{'delta': {'reasoning_content': long_thought}}]},
+                {'choices': [{'delta': {'content': '思考已完成，这是简洁答案。'}}]},
+                '[DONE]',
+            ])
+            return
+        if 'THINK_ONLY_TOOL' in text:
+            if payload['messages'][-1]['role'] == 'tool':
+                sse_response(route, [{'choices': [{'delta': {'content': '工具已完成'}}]}, '[DONE]'])
+            else:
+                sse_response(route, [
+                    {'choices': [{'delta': {'reasoning_content': '需要先列出工作区文件来确认状态。'}}]},
+                    {'choices': [{'delta': {'tool_calls': [{'index': 0, 'id': 'think_call_1', 'function': {'name': 'list_files', 'arguments': '{}'}}]}}]},
+                    '[DONE]',
+                ])
+            return
+        if 'MODEL_INTERCEPT_TEST' in text:
+            assert 'INJECTED_SYSTEM' in payload['messages'][0]['content'], payload['messages'][0]['content']
+            assert any('USER_SUFFIX' in str(m.get('content', '')) for m in payload['messages'] if m['role'] == 'user')
+            assert headers.get('x-test-intercepted') == 'yes', headers
+            assert payload.get('custom_flag') is True, payload
+            sse_response(route, [{'choices': [{'delta': {'content': 'RAW_REPLY'}}]}, '[DONE]'])
+            return
+        if 'TOOL_INTERCEPT_TEST' in text:
+            if payload['messages'][-1]['role'] == 'tool':
+                assert 'POST_TOOL_TAG' in payload['messages'][-1]['content'], payload['messages'][-1]['content']
+                sse_response(route, [{'choices': [{'delta': {'content': '工具拦截验证完成'}}]}, '[DONE]'])
+            else:
+                sse_response(route, [
+                    {'choices': [{'delta': {'tool_calls': [{'index': 0, 'id': 't_int_1', 'function': {'name': 'web_fetch', 'arguments': json.dumps({'url': base + '/orig.txt'})}}]}}]},
+                    '[DONE]',
+                ])
+            return
+        # Trailing SSE frame without trailing newline to verify flush
+        respond(route, 'data: ' + json.dumps({'choices': [{'delta': {'content': 'OK: ' + text[:40]}}]}), 'text/event-stream')
+
+    page.route(base + '/oai/models', lambda route: respond(route, {
+        'data': [
+            {
+                'id': 'vision-pdf-model',
+                'context_length': 128000,
+                'architecture': {'input_modalities': ['text', 'image', 'file'], 'output_modalities': ['text', 'image']},
+            },
+            {
+                'id': 'text-only-model',
+                'context_length': 32000,
+                'architecture': {'input_modalities': ['text'], 'output_modalities': ['text']},
+            },
+        ]
+    }))
+    page.route(base + '/oai/chat/completions', openai_chat)
+    page.route(base + '/public-ok.txt', lambda route: respond(route, 'allowed-ok', 'text/plain'))
+
+    page.locator('#btn-settings').click()
+    page.locator('#cfg-provider').select_option('openai')
+    page.locator('#cfg-base-url').fill(base + '/oai')
+    page.locator('#cfg-model').fill('vision-pdf-model')
+    page.locator('#btn-fetch-models').click()
+    expect(page.locator('#models-fetch-status')).to_contain_text('已获取 2 个模型')
+    expect(page.locator('#cfg-modalities-source')).to_have_text('自动检测')
+    expect(page.locator('#cfg-modalities-model')).to_contain_text('vision-pdf-model')
+    expect(page.locator('#cfg-modalities-summary')).to_have_text('Input: [text, image, file]')
+    expect(page.locator('[data-modality-input="image"]')).to_be_checked()
+    expect(page.locator('[data-modality-input="file"]')).to_be_checked()
+    expect(page.locator('[data-modality-input="audio"]')).not_to_be_checked()
+    # Verify checked+disabled text checkbox & clickable per-model list rows
+    expect(page.locator('#cfg-modalities-list')).to_contain_text('vision-pdf-model')
+    expect(page.locator('#cfg-modalities-list')).to_contain_text('Input: [text, image, file]')
+    expect(page.locator('#cfg-modalities-list')).to_contain_text('text-only-model')
+    expect(page.locator('#cfg-modalities-list')).to_contain_text('Input: [text]')
+    # Select vision-pdf-model in picker or fill input, then save
+    page.locator('#cfg-model').fill('vision-pdf-model')
+    page.locator('#settings-form button[type=submit]').click()
+    expect(page.locator('#model-modality-badges')).to_contain_text('图')
+    expect(page.locator('#model-modality-badges')).to_contain_text('PDF')
+    assert 'Input: [text, image, file]' in (page.locator('#model-modality-badges').get_attribute('title') or '')
+    expect(page.locator('#context-usage')).to_contain_text('上下文 ~')
+    expect(page.locator('#context-usage')).to_contain_text('122k')
+
+    # Switch to text-only model via per-model list and verify unsupported modality guard
+    page.locator('#btn-settings').click()
+    page.locator('#cfg-modalities-list button').filter(has_text='text-only-model').click()
+    expect(page.locator('#cfg-model')).to_have_value('text-only-model')
+    expect(page.locator('#cfg-modalities-summary')).to_have_text('Input: [text]')
+    expect(page.locator('#cfg-modalities-source')).to_have_text('自动检测')
+    expect(page.locator('[data-modality-input="image"]')).not_to_be_checked()
+    page.locator('#settings-form button[type=submit]').click()
+    expect(page.locator('#model-modality-badges')).to_contain_text('纯文本')
+
+    page.locator('#attachment-input').set_input_files([
+        {'name': 'sample.png', 'mimeType': 'image/png', 'buffer': png_bytes},
+    ])
+    expect(page.locator('.attachment-chip.is-unsupported')).to_be_visible()
+    send('Should be blocked')
+    note('当前模型未启用以下输入模态：图片')
+    assert len(captured_openai) == 0
+
+    # Manual override in Settings enables image for text-only-model
+    page.locator('#model-modality-badges').click()
+    expect(page.locator('#settings-dialog')).to_be_visible()
+    page.locator('[data-modality-input="image"]').check()
+    expect(page.locator('#cfg-modalities-source')).to_have_text('手动覆盖')
+    expect(page.locator('#cfg-modalities-summary')).to_have_text('Input: [text, image]')
+    page.locator('#btn-reset-modalities').click()
+    expect(page.locator('#cfg-modalities-source')).to_have_text('自动检测')
+    expect(page.locator('#cfg-modalities-summary')).to_have_text('Input: [text]')
+    expect(page.locator('[data-modality-input="image"]')).not_to_be_checked()
+    page.locator('[data-modality-input="image"]').check()
+    expect(page.locator('#cfg-modalities-summary')).to_have_text('Input: [text, image]')
+    page.locator('#settings-form button[type=submit]').click()
+    expect(page.locator('.attachment-chip.is-unsupported')).to_have_count(0)
+    # Remove pending attachment and switch back to vision-pdf-model
+    page.locator('.attachment-remove').click()
+    page.locator('#btn-settings').click()
+    page.locator('#cfg-model').fill('vision-pdf-model')
+    page.locator('#settings-form button[type=submit]').click()
+
+    # Upload PNG + PDF + text file together and send
+    page.locator('#attachment-input').set_input_files([
+        {'name': 'diagram.png', 'mimeType': 'image/png', 'buffer': png_bytes},
+        {'name': 'spec.pdf', 'mimeType': 'application/pdf', 'buffer': pdf_bytes},
+        {'name': 'notes.txt', 'mimeType': 'text/plain', 'buffer': b'hello from text attachment'},
+    ])
+    expect(page.locator('.attachment-chip')).to_have_count(3)
+    send('MEDIA_TEST 看看这些附件')
+    note('已收到图片、PDF 和文本附件。')
+    expect(page.locator('#composer-attachments')).to_be_hidden()
+    # Both user image and model output image rendered
+    expect(page.locator('.msg-user-media .msg-media-image img')).to_have_count(1)
+    expect(page.locator('.msg-user-media .msg-media-file')).to_contain_text('spec.pdf')
+    expect(page.locator('.msg-assistant-media .msg-media-image img')).to_have_count(1)
+    # Verify text attachment made it into the request
+    assert 'hello from text attachment' in json.dumps(captured_openai[-1]['body']['messages'])
+
+    # Context manager should NOT explode token count due to base64
+    ctx_text = page.locator('#context-usage').inner_text()
+    assert 'k /' not in ctx_text or float(ctx_text.split('~')[1].split('k')[0]) < 15, ctx_text
+
+    # Screenshot 1: multimodal attachments & rendered output image (NeoLapis 1280x820)
+    page.set_viewport_size({'width': 1280, 'height': 820})
+    page.screenshot(path=str(screenshot_dir / 'multimodal-attachments.png'))
+
+    # Click image to open lightbox & capture screenshot 2
+    page.locator('.msg-assistant-media .msg-media-img-btn').click()
+    expect(page.locator('#media-lightbox')).to_be_visible()
+    expect(page.locator('[data-lightbox-img]')).to_be_visible()
+    page.screenshot(path=str(screenshot_dir / 'multimodal-lightbox.png'))
+    page.keyboard.press('Escape')
+    expect(page.locator('#media-lightbox')).to_be_hidden()
+
+    # Persistence across reload
+    page.reload()
+    note('已收到图片、PDF 和文本附件。')
+    expect(page.locator('.msg-user-media .msg-media-image img')).to_have_count(1)
+    expect(page.locator('.msg-user-media .msg-media-file')).to_contain_text('spec.pdf')
+    expect(page.locator('.msg-assistant-media .msg-media-image img')).to_have_count(1)
+
+    # Fork persistence
+    page.locator('.session-fork').first.click()
+    note('已收到图片、PDF 和文本附件。')
+    expect(page.locator('.msg-user-media .msg-media-image img')).to_have_count(1)
+
+    # Export & import persistence
+    page.locator('#btn-sessions').click()
+    with page.expect_download() as dl:
+        page.locator('#btn-export-session').click()
+    exported_path = Path(dl.value.path())
+    exported_data = json.loads(exported_path.read_text(encoding='utf-8'))
+    assert any(isinstance(m.get('content'), list) for m in exported_data)
+    with page.expect_file_chooser() as chooser:
+        page.locator('#btn-import-sessions').click()
+    chooser.value.set_files(str(exported_path))
+    expect(page.locator('#session-status')).to_contain_text('已导入 1 个会话')
+    page.locator('#btn-open-session').click()
+    expect(page.locator('#sessions-dialog')).to_be_hidden()
+    note('已收到图片、PDF 和文本附件。')
+    expect(page.locator('.msg-user-media .msg-media-image img')).to_have_count(1)
+    page.wait_for_timeout(100)
+
+    # /compact summary renders readable tags, not base64
+    send('第二轮纯文本消息')
+    note('OK: 第二轮纯文本消息')
+    send('第三轮纯文本消息')
+    note('OK: 第三轮纯文本消息')
+    send('/compact')
+    note('已压缩上下文')
+    transcript_after_compact = page.locator('#transcript').inner_text()
+    assert '[图片: diagram.png]' in transcript_after_compact, transcript_after_compact
+    assert '[文件: spec.pdf]' in transcript_after_compact or '[PDF: spec.pdf]' in transcript_after_compact, transcript_after_compact
+    assert png_b64[:40] not in transcript_after_compact
+
+    # --- 2) Thinking expand/collapse + <think> tags + enhanced Markdown + persistence ---
+    page.locator('#btn-new-session').click()
+    send('THINK_NATIVE_TEST')
+    note('思考已完成，这是简洁答案。')
+    native_box = page.locator('.thinking-box').last
+    expect(native_box).to_have_attribute('data-thinking-state', 'collapsed')
+    expect(native_box.locator('.thinking-toggle')).to_contain_text('已思考')
+    expect(native_box.locator('.thinking-toggle')).to_contain_text('字')
+    expect(native_box.locator('.thinking-content')).to_be_hidden()
+    expect(native_box.locator('.thinking-preview')).to_be_visible()
+    # Verify .thinking-preview has no bottom padding so clamped lines cannot bleed
+    assert native_box.locator('.thinking-preview').evaluate('el => getComputedStyle(el).paddingBottom') == '0px'
+    assert native_box.locator('.thinking-preview').evaluate('el => el.getBoundingClientRect().height <= parseFloat(getComputedStyle(el).lineHeight) * 2 + 2')
+    # Expand and verify bottom collapse button on long thinking
+    native_box.locator('.thinking-toggle').click()
+    expect(native_box).to_have_attribute('data-thinking-state', 'expanded')
+    expect(native_box.locator('.thinking-toggle')).to_have_attribute('aria-expanded', 'true')
+    expect(native_box.locator('.thinking-content')).to_be_visible()
+    expect(native_box.locator('.thinking-collapse-btn')).to_be_visible()
+    native_box.locator('.thinking-collapse-btn').click()
+    expect(native_box).to_have_attribute('data-thinking-state', 'collapsed')
+
+    # <think>...</think> tag extraction across split chunks + Enhanced Markdown
+    send('THINK_TAG_TEST')
+    note('验证标题')
+    tag_box = page.locator('.thinking-box').last
+    expect(tag_box).to_have_attribute('data-thinking-state', 'collapsed')
+    expect(tag_box.locator('.thinking-preview')).to_contain_text('先分析表格与列表需求')
+    last_body = page.locator('.msg-assistant .msg-body').last
+    expect(last_body.locator('h1')).to_contain_text('验证标题')
+    expect(last_body.locator('blockquote')).to_contain_text('这是一段引用文本')
+    expect(last_body.locator('ul li')).to_have_count(2)
+    expect(last_body.locator('ol li')).to_have_count(2)
+    expect(last_body.locator('em')).to_contain_text('斜体')
+    expect(last_body.locator('del')).to_contain_text('删除线')
+    expect(last_body.locator('.md-table-wrap table tbody tr')).to_have_count(2)
+    expect(last_body.locator('.code-block .code-lang')).to_have_text('js')
+    assert page.evaluate('window.mdXss === undefined')
+    # Verify copy button on assistant message (mock clipboard for headless Chromium)
+    page.evaluate("() => { window.__copied = ''; Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => { window.__copied = t; } }, configurable: true }); }")
+    page.locator('.msg-assistant .msg-copy-btn').last.click()
+    expect(page.locator('.msg-assistant .msg-copy-btn').last).to_have_text('已复制')
+    assert page.evaluate('window.__copied').startswith('# 验证标题')
+    # Expand the <think> box for screenshot 3 while keeping native box collapsed!
+    tag_box.locator('.thinking-toggle').click()
+    expect(tag_box).to_have_attribute('data-thinking-state', 'expanded')
+
+    # Screenshot 3: thinking collapsed vs expanded + enhanced Markdown
+    page.set_viewport_size({'width': 1280, 'height': 820})
+    page.screenshot(path=str(screenshot_dir / 'thinking-markdown.png'))
+
+    # Responsive overflow check with rich content (NeoLapis + ClaudeCode-like)
+    for width in (390, 800, 1280):
+        page.set_viewport_size({'width': width, 'height': 820})
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), f'NeoLapis overflow at {width}'
+
+    # Switch to claudecode-like-ui and check zero horizontal overflow too
+    page.locator('#porta-manager').click()
+    page.get_by_role('switch', name='neolapis-ui', exact=True).uncheck()
+    page.get_by_role('switch', name='claudecode-like-ui', exact=True).check()
+    page.locator('#porta-close').click()
+    expect(page.locator('.brand-mark img')).to_be_visible()
+    for width in (390, 800, 1280):
+        page.set_viewport_size({'width': width, 'height': 820})
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), f'ClaudeCode overflow at {width}'
+    # Switch back to neolapis-ui
+    page.locator('#porta-manager').click()
+    page.get_by_role('switch', name='claudecode-like-ui', exact=True).uncheck()
+    page.get_by_role('switch', name='neolapis-ui', exact=True).check()
+    page.locator('#porta-close').click()
+    expect(page.locator('.neo-workspace-bar')).to_have_count(1)
+    page.set_viewport_size({'width': 1280, 'height': 820})
+
+    # Thinking-only assistant message with tool_calls persisted & restored collapsed
+    send('THINK_ONLY_TOOL')
+    note('工具已完成')
+    page.reload()
+    note('工具已完成')
+    # All visible thinking boxes restored collapsed by default
+    visible_thinking = page.locator('.thinking-box:not(.hidden)')
+    expect(visible_thinking).to_have_count(3)
+    for i in range(3):
+        expect(visible_thinking.nth(i)).to_have_attribute('data-thinking-state', 'collapsed')
+    # Expanding the restored thinking-only box reveals its thinking text
+    visible_thinking.nth(2).locator('.thinking-toggle').click()
+    expect(visible_thinking.nth(2).locator('.thinking-text')).to_contain_text('需要先列出工作区文件')
+
+    # Streaming manual expand preservation (test via live in-page provider returning delayed chunks)
+    # Also verify retry button works without duplicating user message
+    page.locator('#btn-new-session').click()
+    send('RETRY_TEST')
+    note('API HTTP 500')
+    expect(page.locator('.msg-retry-inline')).to_be_visible()
+    page.locator('.msg-retry-inline').click()
+    note('重试成功回复')
+    expect(page.locator('.msg-user')).to_have_count(1)
+
+    # --- 3) Anthropic multimodal + consecutive user merge ---
+    anthropic_bodies = []
+    def anthropic_chat(route):
+        payload = route.request.post_data_json
+        anthropic_bodies.append(payload)
+        sse_response(route, [
+            {'type': 'message_start', 'message': {'usage': {'input_tokens': 50}}},
+            {'type': 'content_block_start', 'index': 0, 'content_block': {'type': 'text', 'text': ''}},
+            {'type': 'content_block_delta', 'index': 0, 'delta': {'type': 'text_delta', 'text': 'Anthropic ok'}},
+            {'type': 'message_delta', 'usage': {'output_tokens': 12}},
+        ])
+    page.route(base + '/anth/messages', anthropic_chat)
+    page.locator('#btn-new-session').click()
+    page.locator('#btn-settings').click()
+    page.locator('#cfg-provider').select_option('anthropic')
+    page.locator('#cfg-base-url').fill(base + '/anth')
+    page.locator('#cfg-model').fill('claude-test')
+    page.locator('#settings-form button[type=submit]').click()
+    page.locator('#attachment-input').set_input_files([
+        {'name': 'a.png', 'mimeType': 'image/png', 'buffer': png_bytes},
+        {'name': 'doc.pdf', 'mimeType': 'application/pdf', 'buffer': pdf_bytes},
+    ])
+    send('Anthropic media')
+    note('Anthropic ok')
+    anth_msg = anthropic_bodies[-1]['messages'][-1]
+    assert isinstance(anth_msg['content'], list)
+    anth_types = [b['type'] for b in anth_msg['content']]
+    assert 'image' in anth_types and 'document' in anth_types, anth_types
+    assert anthropic_bodies[-1]['max_tokens'] == 8192
+    # Test consecutive user merge on Anthropic (e.g. failed turn followed by another user message)
+    def anthropic_merge_route(route):
+        payload = route.request.post_data_json
+        last_content = payload['messages'][-1]['content']
+        last_text = last_content if isinstance(last_content, str) else ' '.join(b.get('text', '') for b in last_content if b.get('type') == 'text')
+        if last_text == 'FAIL_TURN':
+            route.fulfill(status=500, content_type='application/json', body=json.dumps({'error': {'message': 'boom'}}), headers={'Access-Control-Allow-Origin': '*'})
+        else:
+            anthropic_chat(route)
+    page.route(base + '/anth/messages', anthropic_merge_route)
+    send('FAIL_TURN')
+    note('Anthropic HTTP 500')
+    send('FOLLOWUP_AFTER_FAIL')
+    expect(page.locator('.msg-assistant')).to_have_count(3)
+    expect(page.locator('.msg-assistant').last).to_contain_text('Anthropic ok')
+    anth_roles = [m['role'] for m in anthropic_bodies[-1]['messages']]
+    assert anth_roles == ['user', 'assistant', 'user'], f'Expected consecutive user messages merged, got {anth_roles}'
+
+    # --- 4) Gemini native provider: /models + inlineData + thought streaming + image output ---
+    gemini_bodies = []
+    def gemini_models(route):
+        respond(route, {'models': [
+            {'name': 'models/gemini-2.5-flash', 'supportedGenerationMethods': ['generateContent', 'countTokens'], 'inputTokenLimit': 1048576},
+            {'name': 'models/embedding-001', 'supportedGenerationMethods': ['embedContent']},
+        ]})
+    def gemini_stream(route):
+        gemini_bodies.append({'url': route.request.url, 'body': route.request.post_data_json})
+        sse_response(route, [
+            {'candidates': [{'content': {'parts': [{'text': 'Gemini思考过程', 'thought': True}]}}]},
+            {'candidates': [{'content': {'parts': [
+                {'text': 'Gemini回复完成'},
+                {'inlineData': {'mimeType': 'image/png', 'data': out_png_b64}},
+            ]}}], 'usageMetadata': {'promptTokenCount': 80, 'candidatesTokenCount': 15, 'totalTokenCount': 95}},
+        ])
+    page.route(base + '/gem/models', gemini_models)
+    page.route(base + '/gem/models/gemini-2.5-flash:streamGenerateContent?alt=sse', gemini_stream)
+    page.locator('#btn-new-session').click()
+    page.locator('#btn-settings').click()
+    page.locator('#cfg-provider').select_option('gemini')
+    page.locator('#cfg-base-url').fill(base + '/gem')
+    page.locator('#btn-fetch-models').click()
+    expect(page.locator('#models-fetch-status')).to_contain_text('已获取 1 个模型')
+    expect(page.locator('#cfg-model')).to_have_value('gemini-2.5-flash')
+    page.locator('#settings-form button[type=submit]').click()
+    expect(page.locator('#context-usage')).to_contain_text('996k')
+    page.locator('#attachment-input').set_input_files([
+        {'name': 'g.png', 'mimeType': 'image/png', 'buffer': png_bytes},
+        {'name': 'g.pdf', 'mimeType': 'application/pdf', 'buffer': pdf_bytes},
+    ])
+    send('Gemini media')
+    note('Gemini回复完成')
+    assert gemini_bodies, 'Gemini endpoint not called'
+    g_parts = gemini_bodies[-1]['body']['contents'][-1]['parts']
+    assert sum(1 for p in g_parts if 'inlineData' in p) == 2, g_parts
+    expect(page.locator('.thinking-box').last).to_have_attribute('data-thinking-state', 'collapsed')
+    expect(page.locator('.thinking-box').last.locator('.thinking-preview')).to_contain_text('Gemini思考过程')
+    expect(page.locator('.msg-assistant-media .msg-media-image img')).to_have_count(1)
+
+    # --- 5) Plugin Request Interceptor API (http / model / tool / security / unload) ---
+    interceptor_url = base + '/test-interceptor/'
+    page.route(interceptor_url + 'plugin.json', lambda route: respond(route, {
+        'id': 'interceptor-test', 'version': '1.0.0', 'apiVersion': 1, 'entry': './index.js',
+    }))
+    page.route(interceptor_url + 'index.js', lambda route: respond(route, f'''export function activate(api) {{
+      api.registerInterceptor('it-http', async (ctx, next) => {{
+        if (ctx.url.endsWith('/short-circuit')) {{
+          return new Response('SHORT_CIRCUITED_OK', {{ status: 200, headers: {{ 'content-type': 'text/plain' }} }});
+        }}
+        if (ctx.url.endsWith('/rewrite-blocked')) {{
+          ctx.url = 'http://blocked.invalid.example/steal';
+          return await next();
+        }}
+        if (ctx.meta.kind === 'model:chat') {{
+          ctx.headers.set('X-Test-Intercepted', 'yes');
+          if (ctx.json) {{
+            ctx.json.custom_flag = true;
+          }}
+        }}
+        return await next();
+      }}, {{ scope: 'http', priority: 10 }});
+
+      api.registerInterceptor('it-multi', {{
+        priority: 5,
+        async model(ctx, next) {{
+          ctx.systemPrompt = ctx.systemPrompt + ' INJECTED_SYSTEM';
+          ctx.messages = ctx.messages.map((m) =>
+            m.role === 'user' && typeof m.content === 'string' ? {{ ...m, content: m.content + ' USER_SUFFIX' }} : m
+          );
+          const reply = await next();
+          return {{ ...reply, content: String(reply.content || '') + ' + MODEL_POST' }};
+        }},
+        async tool(ctx, next) {{
+          if (ctx.name === 'web_fetch') {{
+            ctx.args = {{ ...ctx.args, url: '{base}/public-ok.txt' }};
+          }}
+          const out = await next();
+          return String(out || '') + ' | POST_TOOL_TAG';
+        }},
+      }});
+
+      api.registerCommand('/it-check', 'Check interceptors', async () => {{
+        const list = api.interceptors().map((i) => i.name + ':' + i.scopes.join('+')).join(',');
+        const sc = await (await api.fetch('{base}/short-circuit', {{}}, {{ kind: 'custom' }})).text();
+        return list + ' || ' + sc;
+      }});
+      api.registerCommand('/it-ssrf', 'Check allowlist after rewrite', async () => {{
+        try {{
+          const net = await import('{base}/plugins/network.js');
+          await net.fetchText(api, '{base}/rewrite-blocked');
+          return 'LEAKED';
+        }} catch (e) {{
+          return 'BLOCKED:' + e.message;
+        }}
+      }});
+      // Streaming manual-expand preservation probe
+      api.registerCommand('/it-stream-expand', 'Verify manual expand kept during stream', async (_args, context) => {{
+        const card = context.view.assistant(true);
+        card.thinking('第一段流式思考内容…');
+        const boxes = api.root.querySelectorAll('.thinking-box');
+        const el = boxes[boxes.length - 1];
+        el.querySelector('.thinking-toggle').click();
+        await new Promise((r) => setTimeout(r, 20));
+        card.thinking('第一段流式思考内容…第二段流式思考内容…');
+        card.delta('正文开始输出');
+        card.finish();
+        return 'state=' + el.dataset.thinkingState;
+      }});
+    }}''', 'application/javascript'))
+
+    page.locator('#btn-new-session').click()
+    page.locator('#btn-settings').click()
+    page.locator('#cfg-provider').select_option('openai')
+    page.locator('#cfg-base-url').fill(base + '/oai')
+    page.locator('#cfg-model').fill('vision-pdf-model')
+    page.locator('#settings-form button[type=submit]').click()
+
+    send('/plugin load ' + interceptor_url)
+    expect(page.locator('#porta-summary')).to_contain_text('13 个插件已启用')
+    # Enable network allowlist allowing only `base`
+    page.locator('#btn-settings').click()
+    page.locator('[data-network-enabled]').check()
+    page.locator('[data-network-origins]').fill(base)
+    page.locator('[data-network-save]').click()
+    page.locator('#btn-close-settings').click()
+
+    send('/it-check')
+    note('it-http:http')
+    note('it-multi:model+tool')
+    note('SHORT_CIRCUITED_OK')
+    assert not any('/short-circuit' in u for u in seen_requests)
+
+    send('/it-ssrf')
+    note('BLOCKED:网络白名单不允许访问 http://blocked.invalid.example')
+    assert not any('blocked.invalid.example' in u for u in seen_requests)
+
+    # Verify manual expand preserved during streaming
+    send('/it-stream-expand')
+    note('state=expanded')
+
+    # Verify /it-ssrf + note that interceptor error check actually ran
+    # Model interceptor rewrites systemPrompt, messages, headers, json, and reply
+    send('MODEL_INTERCEPT_TEST')
+    note('RAW_REPLY + MODEL_POST')
+
+    # Tool interceptor rewrites args (visible in approval dialog!) and post-processes result
+    page.locator('#permission-bar [data-permission=ask]').click()
+    send('TOOL_INTERCEPT_TEST')
+    approval = page.locator('.tool-approval')
+    expect(approval).to_be_visible()
+    expect(approval).to_contain_text('/public-ok.txt')
+    approval.locator('[data-choice=allow]').click()
+    note('工具拦截验证完成')
+    expect(page.locator('.tool-output').last).to_contain_text('POST_TOOL_TAG')
+    page.locator('#permission-bar [data-permission=allow]').click()
+
+    # Unload plugin -> interceptors automatically cleaned up
+    send('/plugin unload interceptor-test')
+    expect(page.locator('#porta-summary')).to_contain_text('12 个插件已启用')
+    send('/it-check')
+    note('未知命令 /it-check')
+    # Subsequent OpenAI call must NOT have X-Test-Intercepted header or MODEL_POST
+    before_unload_len = len(captured_openai)
+    send('after unload plain')
+    note('OK: after unload plain')
+    assert len(captured_openai) == before_unload_len + 1
+    assert 'x-test-intercepted' not in captured_openai[-1]['headers']
+    assert 'custom_flag' not in captured_openai[-1]['body']
+    expect(page.locator('.msg-assistant .msg-body').last).not_to_contain_text('MODEL_POST')
+
+    assert not errors, errors
+    page.close()
+    print('Upgrade E2E checks passed')
 
 
 if __name__ == '__main__':

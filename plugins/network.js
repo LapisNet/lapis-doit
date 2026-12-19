@@ -8,13 +8,26 @@ export function networkPolicy(api) {
 
 export async function fetchText(api, value, { signal, timeout = 8000 } = {}) {
   if (typeof value !== 'string') throw new Error('需要有效的 HTTP(S) URL');
-  const url = httpUrl(value);
-  const policy = networkPolicy(api);
-  if (policy.enabled && !policy.origins.includes(url.origin)) throw new Error(`网络白名单不允许访问 ${url.origin}`);
+  const checkUrl = (target) => {
+    const parsed = httpUrl(target);
+    const policy = networkPolicy(api);
+    if (policy.enabled && !policy.origins.includes(parsed.origin)) {
+      throw new Error(`网络白名单不允许访问 ${parsed.origin}`);
+    }
+    return parsed;
+  };
+  const url = checkUrl(value);
   const deadline = AbortSignal.timeout(timeout);
   const bound = signal ? AbortSignal.any([signal, deadline]) : deadline;
   try {
-    const res = await fetch(url, { credentials: 'omit', redirect: 'error', signal: bound });
+    const init = { credentials: 'omit', redirect: 'error', signal: bound };
+    const res = typeof api.fetch === 'function'
+      ? await api.fetch(url.href, init, {
+        kind: 'web-fetch',
+        workspace: api.config.workspace.id,
+        validateUrl: (nextUrl) => checkUrl(nextUrl),
+      })
+      : await globalThis.fetch(url.href, init);
     const decoder = new TextDecoder();
     const reader = res.body?.getReader();
     let text = '';

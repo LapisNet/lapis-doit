@@ -1,3 +1,11 @@
+import {
+  estimateMessageTokens,
+  textTokens,
+  messageText,
+  summarizePart,
+  messageParts,
+} from '../../js/core/messages.js';
+
 const DEFAULT_MAX_TOKENS = 16000;
 const DEFAULT_RESERVE_TOKENS = 4096;
 const AUTO_CONTEXT_RATIO = 0.95;
@@ -20,28 +28,29 @@ function autoContextWindow(settings) {
   return modelContext ? Math.max(1, Math.floor(modelContext * AUTO_CONTEXT_RATIO)) : 0;
 }
 
-function textTokens(value) {
-  let ascii = 0;
-  let other = 0;
-  for (const char of String(value ?? '')) {
-    if (char.codePointAt(0) < 128) ascii++;
-    else other++;
-  }
-  return Math.ceil(ascii / 4 + other * 0.9);
-}
-
 function messageTokens(message) {
-  let tokens = 4;
-  if (typeof message.content === 'string') tokens += textTokens(message.content);
-  else if (message.content != null) tokens += textTokens(JSON.stringify(message.content));
-  if (message.name) tokens += textTokens(message.name);
-  if (message.tool_call_id) tokens += textTokens(message.tool_call_id);
-  if (message.tool_calls) tokens += textTokens(JSON.stringify(message.tool_calls));
-  return tokens;
+  return estimateMessageTokens(message);
 }
 
 function messagesTokens(messages) {
   return messages.reduce((sum, message) => sum + messageTokens(message), 0);
+}
+
+function messageSummary(content) {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return messageText(content);
+  const chunks = [];
+  for (const part of messageParts(content)) {
+    if (!part) continue;
+    if (part.type === 'text') {
+      const t = String(part.text ?? '').trim();
+      if (t) chunks.push(t);
+    } else {
+      const tag = summarizePart(part);
+      if (tag) chunks.push(tag);
+    }
+  }
+  return chunks.join(' ');
 }
 
 function clipText(text, maxTokens) {
@@ -71,20 +80,21 @@ function buildSummary(messages, maxTokens) {
   const lines = [];
   for (const message of messages) {
     let line = '';
-    if (message.compacted) line = `- 早期摘要：${excerpt(message.content, Math.min(400, Math.max(40, remaining)))}`;
-    else if (message.role === 'user') line = `- 用户：${excerpt(message.content, 180)}`;
+    if (message.compacted) line = `- 早期摘要：${excerpt(messageSummary(message.content), Math.min(400, Math.max(40, remaining)))}`;
+    else if (message.role === 'user') line = `- 用户：${excerpt(messageSummary(message.content), 180)}`;
     else if (message.role === 'assistant') {
       const parts = [];
-      if (message.content) parts.push(excerpt(message.content, 160));
+      const summaryText = messageSummary(message.content);
+      if (summaryText) parts.push(excerpt(summaryText, 160));
       for (const call of message.tool_calls || []) {
         parts.push(`调用 ${call.function?.name || 'tool'}(${excerpt(call.function?.arguments || '{}', 50)})`);
       }
       if (!parts.length) continue;
       line = `- 助手：${parts.join('；')}`;
     } else if (message.role === 'tool') {
-      line = `- 工具结果：${excerpt(message.content, 90)}`;
+      line = `- 工具结果：${excerpt(messageSummary(message.content), 90)}`;
     } else if (message.role === 'system') {
-      line = `- 系统：${excerpt(message.content, 110)}`;
+      line = `- 系统：${excerpt(messageSummary(message.content), 110)}`;
     }
     if (!line) continue;
     const lineTokens = textTokens(line) + 1;
@@ -103,6 +113,12 @@ function buildSummary(messages, maxTokens) {
 }
 
 function cloneMessage(message) {
+  if (Array.isArray(message.content)) {
+    return {
+      ...message,
+      content: message.content.map((part) => (part && typeof part === 'object' ? { ...part } : part)),
+    };
+  }
   return { ...message };
 }
 
@@ -111,19 +127,52 @@ function safeStart(messages, index) {
   return index;
 }
 
+function longestTextPart(message) {
+  if (!Array.isArray(message.content)) return null;
+  let best = null;
+  let bestTokens = 0;
+  for (const part of message.content) {
+    if (part && part.type === 'text' && typeof part.text === 'string') {
+      const t = textTokens(part.text);
+      if (t > bestTokens) {
+        best = part;
+        bestTokens = t;
+      }
+    }
+  }
+  return best ? { part: best, tokens: bestTokens } : null;
+}
+
 function shrinkMessages(messages, budget) {
   for (let pass = 0; pass < 64 && messagesTokens(messages) > budget; pass++) {
     const total = messagesTokens(messages);
     const excess = total - budget;
     const candidate = messages
-      .map((message) => ({ message, tokens: messageTokens(message) }))
-      .filter(({ message, tokens }) => typeof message.content === 'string' && tokens > 8)
+      .map((message) => {
+        if (typeof message.content === 'string') {
+          const tokens = messageTokens(message);
+          return tokens > 8 ? { kind: 'string', message, tokens } : null;
+        }
+        const textPart = longestTextPart(message);
+        if (textPart && textPart.tokens > 8) {
+          return { kind: 'part', message, part: textPart.part, tokens: textPart.tokens };
+        }
+        return null;
+      })
+      .filter(Boolean)
       .sort((a, b) => b.tokens - a.tokens)[0];
     if (!candidate) break;
-    const next = clipText(candidate.message.content, Math.max(4, candidate.tokens - excess - 8));
-    candidate.message.content = next === candidate.message.content
-      ? candidate.message.content.slice(0, Math.max(0, Math.floor(candidate.message.content.length / 2)))
-      : next;
+    if (candidate.kind === 'string') {
+      const next = clipText(candidate.message.content, Math.max(4, candidate.tokens - excess - 8));
+      candidate.message.content = next === candidate.message.content
+        ? candidate.message.content.slice(0, Math.max(0, Math.floor(candidate.message.content.length / 2)))
+        : next;
+    } else {
+      const next = clipText(candidate.part.text, Math.max(4, candidate.tokens - excess - 8));
+      candidate.part.text = next === candidate.part.text
+        ? candidate.part.text.slice(0, Math.max(0, Math.floor(candidate.part.text.length / 2)))
+        : next;
+    }
   }
   while (messagesTokens(messages) > budget && messages.length > 2) {
     messages.splice(1, 1);
@@ -131,9 +180,14 @@ function shrinkMessages(messages, budget) {
   }
   if (messagesTokens(messages) > budget && messages.length) {
     const first = messages[0];
+    const excess = messagesTokens(messages) - budget;
     if (typeof first.content === 'string') {
-      const excess = messagesTokens(messages) - budget;
       first.content = clipText(first.content, Math.max(4, messageTokens(first) - excess - 8));
+    } else {
+      const textPart = longestTextPart(first);
+      if (textPart) {
+        textPart.part.text = clipText(textPart.part.text, Math.max(4, textPart.tokens - excess - 8));
+      }
     }
   }
   return messages;
