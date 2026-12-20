@@ -300,7 +300,19 @@ try {
     manager.open();
   }
 } catch (error) {
-  shell.textContent = `启动失败：${error.message}`;
+  shell.removeAttribute('data-starting');
+  shell.dataset.error = '';
+  shell.replaceChildren();
+  const startup = document.createElement('div');
+  startup.className = 'porta-startup';
+  const brand = document.createElement('h1');
+  brand.className = 'porta-startup-brand';
+  brand.textContent = 'Lapis DoIt';
+  const message = document.createElement('p');
+  message.className = 'porta-startup-status';
+  message.textContent = `加载失败：${error?.message || String(error)}`;
+  startup.append(brand, message);
+  shell.append(startup);
   status(error.message, true);
   manager.open();
 }

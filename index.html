@@ -6,12 +6,23 @@
   <title>Lapis DoIt</title>
   <link rel="stylesheet" href="./manager.css">
   <style>
+    :where(#porta-view[data-starting]) { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; color: #243d72; background: #fbf9f4; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+    :where(#porta-view[data-starting] > .porta-startup) { display: grid; justify-items: center; gap: 12px; padding: 32px 24px; text-align: center; }
+    :where(.porta-startup-brand) { margin: 0; font-size: clamp(24px, 5vw, 36px); font-weight: 750; letter-spacing: -.045em; }
+    :where(.porta-startup-status) { max-width: min(560px, calc(100vw - 48px)); margin: 0; color: #647596; font-size: .88rem; overflow-wrap: anywhere; }
+    :where(#porta-view[data-error]) { color: #8b2c40; }
+    :where(#porta-view[data-error] .porta-startup-status) { color: #9c3772; }
     :where(body > #porta-manager) { position:fixed; bottom:.75rem; left:.75rem; z-index:9999; }
     @media (max-width: 700px) { :where(body > #porta-manager) { left:auto; right:.75rem; bottom:auto; top:.75rem; } }
   </style>
 </head>
 <body>
-  <div id="porta-view"><p>正在启动 Lapis DoIt…</p></div>
+  <div id="porta-view" data-starting role="status" aria-live="polite">
+    <div class="porta-startup">
+      <h1 class="porta-startup-brand">Lapis DoIt</h1>
+      <p class="porta-startup-status">正在加载…</p>
+    </div>
+  </div>
   <button type="button" id="porta-manager">配置与插件</button>
   <dialog id="porta-dialog" aria-labelledby="porta-title">
     <header class="porta-panel-header">

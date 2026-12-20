@@ -394,6 +394,8 @@ export class PluginHost {
         runtime: config.runtime, runtimes: registries.runtimes,
         commit: () => {
           this.shell.replaceChildren(root);
+          this.shell.removeAttribute('data-starting');
+          this.shell.removeAttribute('data-error');
           this.manager.mount(root);
           reloadSettings();
           for (const el of styles) el.media = 'all';
