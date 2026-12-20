@@ -2,6 +2,10 @@
 
 纯前端 Coding Agent，使用原生 HTML、CSS 和 ES Modules，无需构建。核心负责启动、配置、插件生命周期、会话和 Agent 循环；界面、执行环境、模型协议和工具由插件注册。
 
+## 命名说明
+
+项目最初命名为 PortaAgent，后更名为 Lapis DoIt。为避免破坏已有本地数据、样式和测试，代码与文档中仍保留部分历史 `porta` / `portacode` 命名：UI 元素 ID 与样式类（如 `#porta-manager`、`#porta-dialog`、`.porta-*`）、本地存储键（`portacode_*`）、兼容环境变量（`PORTACODE_*`）、配置字段 `portaboxUrl`、`js-sandbox` 的 `porta-run` 消息与 `portacode-workspace/` sourceURL，以及测试中的旧命名。这些只是内部标识或兼容项，不代表当前项目名，暂未做统一重命名。PortaBox 插件已从项目中移除，仓库不再包含该插件及其预设；`portabox` / `portaboxUrl` 仅作为旧配置残留。
+
 ## 启动
 
 ```sh
@@ -28,12 +32,12 @@ python -m http.server 8080
 
 - **默认 JavaScript 环境**：每次执行创建独立 Worker，支持顶层 `await`、`console.log`、`fs.readFile/writeFile/listFiles/deleteFile`、`require()` 和 `env`；可用 `await require('./helper.js')` 引用 `/workspace` 中的 CommonJS 模块。支持 `/workspace` 内的文本文件；可中断，单次执行限时 10 秒。`fetch(url)` 返回 `{ ok, status, text, truncated }`。单个文本文件写入上限默认 2 MiB，可在「设置 → 工作区」修改，也可在配置的 `workspace.env.maxTextFileBytes` 中设置（字节数）。
 - **网络读取**：模型可以直接调用 `web_fetch` 读取 HTTP(S) 文本，无需写 JS；是否确认由工具权限模式决定。`web_fetch` 和沙盒 `fetch(url)` 共用工作区网络设置，都是不带凭据、不跟随重定向的 GET，遵守浏览器 CORS。白名单默认关闭；可在「设置 → 工作区网络」勾选并保存，或预设 `workspace.network.enabled: true`。启用后仅允许列出的来源，列表为空时全部禁止。
-- **Alpine**：PortaBox 已移至本地忽略目录 `local/portabox/`，可输入 `/plugin load ./local/portabox/plugin.json` 加载，或通过 `/config load ./local/portabox/alpine.json` 使用完整预设。普通静态部署上再运行 `/coi` 并等待页面刷新，随后试 `!uname -a`。`server.py` 直接提供隔离头；反代可配置 `COOP: same-origin` 和 `COEP: credentialless`，并为 `plugins/js-sandbox/runner.html` 添加 `Cross-Origin-Resource-Policy: cross-origin`，以便隔离页面继续使用 JS 环境。默认 JS 环境不需要隔离。可用 `/coi off` 注销加头的 Service Worker。PortaBox 按需加载，无公网连接，Linux 命令受 Blink 的 fork、管道等能力限制。可用插件参数 `moduleUrl` 更换 PortaBox ESM 地址。
-- **共享工作区**：JS 与 Alpine 使用同一份持久化文本文件。每条 Alpine 命令使用独立的 Wasm 实例，启动后复制当前文件到 `/workspace`，返回结果前同步其中新增、修改和删除的普通文件。命令之间只通过持久化工作区保留文件，沙盒内的其他状态不会保留。
-- **沙盒终端（可选）**：启用 `terminal` 后，点击顶栏「终端」或输入 `/terminal` 打开，默认铺满聊天区域。在终端标题栏或「设置 → 沙盒终端」切换至小窗，拖动标题栏调整位置。模式会自动保存。直接在提示符（Alpine 的 `$` 或 JS 的 `›`）后输入，无需 `!`。首次打开时加载 xterm.js，CDN 不可用时使用纯文本终端。Enter 执行、Shift+Enter 换行、↑/↓ 浏览历史、Ctrl+L 清屏，运行中可点「停止」或按 Ctrl+C。输出和历史留在当前终端实例，不进入聊天或模型上下文；这是逐条执行的终端面板，不提供交互式 TTY。
+- **Alpine（外部可选）**：PortaBox 插件已从本项目移除，仓库不再包含 `local/portabox/` 预设，也不再内置 Alpine 运行时。若自行以外部插件加载需要跨源隔离的运行时，普通静态部署可配置 `COOP: same-origin` 与 `COEP: credentialless`（`server.py` 提供隔离头），并为 `plugins/js-sandbox/runner.html` 添加 `Cross-Origin-Resource-Policy: cross-origin`，以便隔离页面继续使用 JS 环境。默认 JS 环境不需要隔离。Alpine 的命令同步与终端行为取决于所加载的外部插件。
+- **共享工作区**：JS 与外部 Alpine 运行时使用同一份持久化文本文件。外部运行时若遵循共享接口，每条命令使用独立的 Wasm 实例，启动后复制当前文件到 `/workspace`，返回结果前同步其中新增、修改和删除的普通文件。命令之间只通过持久化工作区保留文件，沙盒内的其他状态不会保留。
+- **沙盒终端（可选）**：启用 `terminal` 后，点击顶栏「终端」或输入 `/terminal` 打开，默认铺满聊天区域。在终端标题栏或「设置 → 沙盒终端」切换至小窗，拖动标题栏调整位置。模式会自动保存。直接在提示符（如外部 Alpine 运行时的 `$` 或 JS 的 `›`）后输入，无需 `!`。首次打开时加载 xterm.js，CDN 不可用时使用纯文本终端。Enter 执行、Shift+Enter 换行、↑/↓ 浏览历史、Ctrl+L 清屏，运行中可点「停止」或按 Ctrl+C。输出和历史留在当前终端实例，不进入聊天或模型上下文；这是逐条执行的终端面板，不提供交互式 TTY。
 - **环境文件管理器**：默认启用 `environment-files`，顶栏「文件」按钮切换工作区管理视图。路径栏、面包屑和 `..` 可导航目录；文件可预览、编辑、保存、下载，条目菜单可压缩、重命名、移动、复制、删除。文本和常见图片有内置预览，未知后缀点击后下载。删除会确认，写入已有文件也会确认覆盖。
 
-如果 Alpine 启动时报 `webix@github…/blink-browser/+esm` 无法加载，请更新应用并刷新页面。新版会自动将旧的 jsDelivr PortaBox 入口切换到 `https://esm.sh/portabox@0.1.7?bundle`。如果你的网络无法访问 esm.sh，可通过 PortaBox 插件的 `moduleUrl` 选项指定可访问的 ESM 打包入口。
+默认项目不包含 PortaBox 插件；如需使用外部 Alpine 运行时，`moduleUrl` 等插件选项与 CDN 入口请以该插件自身的说明为准。
 - **本机目录**：加载 `local-files` 后，可在设置中手动导入、导出（也可用 `/import`、`/export`）。支持目录读写和 OPFS 时，「选择同步目录」按工作区记住授权目录，约每 2.5 秒检查一次新增和修改的文件（≤ 2 MiB，跳过 `.git`、`node_modules`）。首次连接不把工作区独有文件写到本机；冲突和单侧删除需手动处理。忘记目录可停止同步。输入框显示工作区 ID、`/workspace` 和浏览器提供的本机目录名，标准浏览器不提供绝对路径。
 - **持久化**：工作区优先用 OPFS，聊天历史与工具卡片用 IndexedDB。`default` 工作区沿用旧版文件和聊天数据；不同工作区 ID 的文件和历史分开保存。
 - **会话**：用「＋ 新会话」或 `/new` 新建会话。点击侧栏会话右侧的 Fork 图标可复制完整历史并切换到新分支。「管理会话」或 `/sessions` 可切换、重命名、删除、导入和导出。单个 JSON 是原始 `messages` 数组，全部导出为 JSONL（每行一个数组）。可同时导入多个文件，导入会新建会话，保留当前会话。`/clear` 只清空当前会话。同一工作区的会话共享文件，各自有独立的模型上下文。
@@ -46,7 +50,7 @@ python -m http.server 8080
 - **Markdown、消息操作与智能防抢滚**：助手消息支持带语言标签和复制按钮的代码块、H1–H4 标题、列表、引用块、分隔线、GFM 表格、斜体与删除线渲染；消息头提供「复制」按钮，最新一轮及失败提示后提供「重试」按钮（不重复插入用户消息）。流式输出仅在滚动条接近底部时自动跟随，主动上翻查看历史或展开思考块时不会抢滚。
 - **向用户提问**：启用 `ask-user`（默认配置已启用）后，模型可调用 `ask_user` 工具在工具卡片内展示提问表单，支持自由输入、单选/多选（`options` + `multiple: true`），以及通过 `questions[]` 一次提出多道题；回答作为工具结果返回模型。
 
-如果 `run_js` 报执行器启动超时，检查 `plugins/js-sandbox/runner.html` 和 `runner.js` 是否随站点部署。自定义 CSP 需允许父页面嵌入同源执行器；执行器自身的策略允许 Blob Worker 和 JS 求值。若父页面使用 COEP，`runner.html` 也需要对应的 COEP（`server.py` 和 `/coi` 会自动加头）。
+如果 `run_js` 报执行器启动超时，检查 `plugins/js-sandbox/runner.html` 和 `runner.js` 是否随站点部署。自定义 CSP 需允许父页面嵌入同源执行器；执行器自身的策略允许 Blob Worker 和 JS 求值。若父页面使用 COEP，`runner.html` 也需要对应的 COEP（`server.py` 会自动加头）。
 
 ### ZIP 工具
 
@@ -147,4 +151,4 @@ export async function activate(api) {
 
 ## 验证
 
-`python tests/browser_smoke.py` 使用 Playwright 和 Edge 跑端到端验证，模型和 GitHub 镜像使用本地响应。可用 `LAPIS_DOIT_BROWSER_CHANNEL` 切换浏览器通道（空字符串使用 Playwright Chromium，也兼容旧变量 `PORTACODE_BROWSER_CHANNEL`）。设置 `LAPIS_DOIT_TEST_ALPINE=1` 还会验证真实 PortaBox/CDN 启动和 COI 路径；设置 `LAPIS_DOIT_TEST_XTERM=1` 使用真实 xterm.js CDN。两个变量也兼容旧的 `PORTACODE_TEST_ALPINE` 与 `PORTACODE_TEST_XTERM`。
+`python tests/browser_smoke.py` 使用 Playwright 和 Edge 跑端到端验证，模型和 GitHub 镜像使用本地响应。可用 `LAPIS_DOIT_BROWSER_CHANNEL` 切换浏览器通道（空字符串使用 Playwright Chromium，也兼容旧变量 `PORTACODE_BROWSER_CHANNEL`）。设置 `LAPIS_DOIT_TEST_ALPINE=1` 仅在自行加载旧的外部 PortaBox 插件时验证对应 CDN/COI 路径（默认项目不包含该插件）；设置 `LAPIS_DOIT_TEST_XTERM=1` 使用真实 xterm.js CDN。两个变量也兼容旧的 `PORTACODE_TEST_ALPINE` 与 `PORTACODE_TEST_XTERM`。
