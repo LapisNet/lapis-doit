@@ -1,1 +1,1 @@
-{"id":"environment-files","version":"1.0.0","apiVersion":1,"entry":"./index.js","dependencies":["base-ui"],"capabilities":["workspace","ui"]}
+{"id":"environment-files","version":"1.0.1","apiVersion":1,"entry":"./index.js","dependencies":["base-ui"],"capabilities":["workspace","ui"]}
