@@ -239,11 +239,59 @@ function markdown(source) {
 async function mount(api) {
   const { root, agent, signal } = api;
   const $ = (id) => root.querySelector(`#${id}`);
+  const dragOffsets = new WeakMap();
+  const makeDialogDraggable = (element, handleSelector = '.dialog-header') => {
+    const handle = element?.querySelector(handleSelector);
+    if (!handle) return;
+    handle.classList.add('dialog-drag-handle');
+    handle.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || event.target.closest('button, a, input, select, textarea, [data-no-drag]')) return;
+      const offset = dragOffsets.get(element) || { x: 0, y: 0 };
+      const rect = element.getBoundingClientRect();
+      const baseLeft = rect.left - offset.x;
+      const baseTop = rect.top - offset.y;
+      const width = element.offsetWidth || rect.width;
+      const minVisible = Math.min(96, width);
+      const startX = event.clientX;
+      const startY = event.clientY;
+      event.preventDefault();
+      handle.setPointerCapture?.(event.pointerId);
+      handle.classList.add('is-dragging');
+      const move = (ev) => {
+        const rawLeft = baseLeft + offset.x + (ev.clientX - startX);
+        const rawTop = baseTop + offset.y + (ev.clientY - startY);
+        const maxLeft = Math.max(0, window.innerWidth - minVisible);
+        const minLeft = Math.min(0, -width + minVisible);
+        const maxTop = Math.max(0, window.innerHeight - 48);
+        const left = Math.min(Math.max(rawLeft, minLeft), maxLeft);
+        const top = Math.min(Math.max(rawTop, 0), maxTop);
+        const x = left - baseLeft;
+        const y = top - baseTop;
+        dragOffsets.set(element, { x, y });
+        element.style.translate = `${x}px ${y}px`;
+      };
+      const stop = (ev) => {
+        handle.removeEventListener('pointermove', move);
+        handle.removeEventListener('pointerup', stop);
+        handle.removeEventListener('pointercancel', stop);
+        handle.classList.remove('is-dragging');
+        if (ev?.pointerId != null && handle.hasPointerCapture?.(ev.pointerId)) handle.releasePointerCapture(ev.pointerId);
+      };
+      handle.addEventListener('pointermove', move);
+      handle.addEventListener('pointerup', stop);
+      handle.addEventListener('pointercancel', stop);
+    }, { signal });
+    element.addEventListener('close', () => {
+      dragOffsets.set(element, { x: 0, y: 0 });
+      element.style.removeProperty('translate');
+    }, { signal });
+  };
   const sharedDialog = document.createElement('dialog');
   sharedDialog.className = 'settings-dialog shared-dialog';
   sharedDialog.setAttribute('aria-labelledby', 'shared-dialog-title');
   sharedDialog.innerHTML = '<form method="dialog" class="settings-form"><div class="dialog-header"><h2 id="shared-dialog-title"></h2></div><div class="dialog-body"><p data-shared-dialog-message></p></div><div class="dialog-footer" data-shared-dialog-actions></div></form>';
   root.append(sharedDialog);
+  makeDialogDraggable(sharedDialog);
   const sharedService = api.service('base-ui/v1');
   sharedService.showDialog = ({ title, message = '', actions = [{ label: '确定', value: true, primary: true }] }) => new Promise((resolve) => {
     const heading = sharedDialog.querySelector('#shared-dialog-title');
@@ -269,6 +317,7 @@ async function mount(api) {
   promptDialog.setAttribute('aria-labelledby', 'prompt-dialog-title');
   promptDialog.innerHTML = `<form method="dialog" class="settings-form"><div class="dialog-header"><h2 id="prompt-dialog-title"></h2></div><div class="dialog-body"><p data-prompt-message></p><div class="row-actions" data-prompt-options></div><div class="prompt-questions" data-prompt-questions></div><label data-prompt-answer-field><span>你的回答</span><textarea data-prompt-input rows="3"></textarea></label><p role="status" data-prompt-status></p></div><div class="dialog-footer"><button type="button" class="btn-secondary" data-prompt-cancel>取消</button><button type="submit" class="btn-primary" data-prompt-submit>提交</button></div></form>`;
   root.append(promptDialog);
+  makeDialogDraggable(promptDialog);
 
   const lightbox = document.createElement('dialog');
   lightbox.className = 'media-lightbox';
@@ -285,6 +334,7 @@ async function mount(api) {
     <div class="media-lightbox-body"><img data-lightbox-img alt=""></div>
   </div>`;
   root.append(lightbox);
+  makeDialogDraggable(lightbox, '.media-lightbox-bar');
   const openLightbox = (url, name = 'image.png') => {
     const safe = safeUrl(url);
     if (!safe) return;
@@ -319,16 +369,8 @@ async function mount(api) {
   promptDialog.querySelector('[data-prompt-cancel]').addEventListener('click', () => finishPrompt(null));
   promptDialog.addEventListener('cancel', (event) => { event.preventDefault(); finishPrompt(null); });
   promptDialog.addEventListener('close', () => { if (promptState) finishPrompt(null); });
-  sharedService.showPrompt = ({ title, message = '', placeholder = '', options = [], multiple = false, questions = [], signal: promptSignal } = {}) => new Promise((resolve) => {
-    if (promptState) finishPrompt(null);
-    const heading = promptDialog.querySelector('#prompt-dialog-title');
-    const content = promptDialog.querySelector('[data-prompt-message]');
-    const input = promptDialog.querySelector('[data-prompt-input]');
-    const legacyField = promptDialog.querySelector('[data-prompt-answer-field]');
-    const optionBox = promptDialog.querySelector('[data-prompt-options]');
-    const questionsBox = promptDialog.querySelector('[data-prompt-questions]');
-    const status = promptDialog.querySelector('[data-prompt-status]');
-    heading.textContent = String(title || '请回答');
+
+  const setupPromptFields = ({ content, input, legacyField, optionBox, questionsBox, status, message = '', placeholder = '', options = [], multiple = false, questions = [], onQuickChoice }) => {
     content.textContent = String(message || '');
     content.classList.toggle('hidden', !content.textContent);
     status.textContent = '';
@@ -345,7 +387,6 @@ async function mount(api) {
     const choices = Array.isArray(options) ? options.map((option) => String(option)).filter(Boolean).slice(0, 20) : [];
     let collect;
     if (normalized.length) {
-      content.classList.toggle('hidden', !content.textContent);
       optionBox.replaceChildren();
       optionBox.classList.add('hidden');
       legacyField.classList.add('hidden');
@@ -437,7 +478,7 @@ async function mount(api) {
           button.type = 'button';
           button.className = 'btn-secondary';
           button.textContent = choice;
-          button.addEventListener('click', () => finishPrompt(choice));
+          button.addEventListener('click', () => onQuickChoice(choice));
           return button;
         }));
       }
@@ -462,6 +503,24 @@ async function mount(api) {
         return value;
       };
     }
+    return { collect, normalized };
+  };
+
+  sharedService.showPrompt = ({ title, message = '', placeholder = '', options = [], multiple = false, questions = [], signal: promptSignal } = {}) => new Promise((resolve) => {
+    if (promptState) finishPrompt(null);
+    const heading = promptDialog.querySelector('#prompt-dialog-title');
+    const content = promptDialog.querySelector('[data-prompt-message]');
+    const input = promptDialog.querySelector('[data-prompt-input]');
+    const legacyField = promptDialog.querySelector('[data-prompt-answer-field]');
+    const optionBox = promptDialog.querySelector('[data-prompt-options]');
+    const questionsBox = promptDialog.querySelector('[data-prompt-questions]');
+    const status = promptDialog.querySelector('[data-prompt-status]');
+    heading.textContent = String(title || '请回答');
+    const { collect, normalized } = setupPromptFields({
+      content, input, legacyField, optionBox, questionsBox, status,
+      message, placeholder, options, multiple, questions,
+      onQuickChoice: (choice) => finishPrompt(choice),
+    });
     const onAbort = () => finishPrompt(null);
     if (promptSignal?.aborted) { resolve(null); return; }
     promptSignal?.addEventListener('abort', onAbort, { once: true });
@@ -486,6 +545,7 @@ async function mount(api) {
   if (!transcript || !composer || !prompt) throw new Error('base-ui 界面需要 transcript、composer-form 和 prompt-input');
 
   const dialog = $('settings-dialog');
+  makeDialogDraggable(dialog);
   const popup = $('slash-popup');
   const attachmentsEl = $('composer-attachments');
   const attachmentInput = $('attachment-input');
@@ -890,6 +950,76 @@ async function mount(api) {
           scroll(false);
         });
       },
+      prompt(options = {}, abort = options.signal) {
+        return new Promise((resolve) => {
+          if (abort?.aborted) { resolve(null); return; }
+          const box = document.createElement('div');
+          box.className = 'tool-prompt';
+          const title = document.createElement('strong');
+          title.textContent = String(options.title || '请回答');
+          const form = document.createElement('form');
+          form.className = 'prompt-form';
+          const content = document.createElement('p');
+          content.className = 'prompt-message';
+          content.dataset.promptMessage = '';
+          const optionBox = document.createElement('div');
+          optionBox.className = 'row-actions';
+          optionBox.dataset.promptOptions = '';
+          const questionsBox = document.createElement('div');
+          questionsBox.className = 'prompt-questions';
+          questionsBox.dataset.promptQuestions = '';
+          const legacyField = document.createElement('label');
+          legacyField.dataset.promptAnswerField = '';
+          const fieldLabel = document.createElement('span');
+          fieldLabel.textContent = '你的回答';
+          const input = document.createElement('textarea');
+          input.rows = 3;
+          input.dataset.promptInput = '';
+          legacyField.append(fieldLabel, input);
+          const status = document.createElement('p');
+          status.setAttribute('role', 'status');
+          status.dataset.promptStatus = '';
+          form.append(content, optionBox, questionsBox, legacyField, status);
+          const actions = document.createElement('div');
+          actions.className = 'tool-approval-actions';
+          const cancelBtn = document.createElement('button');
+          cancelBtn.type = 'button';
+          cancelBtn.className = 'btn-secondary';
+          cancelBtn.textContent = '取消';
+          const submitBtn = document.createElement('button');
+          submitBtn.type = 'submit';
+          submitBtn.className = 'btn-primary';
+          submitBtn.textContent = '提交';
+          actions.append(cancelBtn, submitBtn);
+          const { collect, normalized } = setupPromptFields({
+            content, input, legacyField, optionBox, questionsBox, status,
+            message: options.message,
+            placeholder: options.placeholder,
+            options: options.options,
+            multiple: options.multiple,
+            questions: options.questions,
+            onQuickChoice: (choice) => finish(choice),
+          });
+          const finish = (value) => {
+            abort?.removeEventListener?.('abort', onAbort);
+            box.remove();
+            resolve(value);
+          };
+          const onAbort = () => finish(null);
+          form.addEventListener('submit', (event) => {
+            event.preventDefault();
+            const value = collect();
+            if (value !== undefined) finish(value);
+          });
+          cancelBtn.addEventListener('click', () => finish(null));
+          abort?.addEventListener('abort', onAbort, { once: true });
+          form.append(actions);
+          box.append(title, form);
+          card.append(box);
+          scroll(false);
+          (normalized.length ? questionsBox.querySelector('input, textarea') : input)?.focus({ preventScroll: true });
+        });
+      },
     };
   };
 
@@ -1249,6 +1379,7 @@ async function mount(api) {
     api.updateSettings({ theme: themes[(themes.indexOf(api.settings().theme) + 1) % themes.length] });
   };
   const sessionsDialog = $('sessions-dialog');
+  makeDialogDraggable(sessionsDialog);
   const sidebar = $('session-sidebar');
   const sidebarButton = $('btn-show-sidebar');
   const toggleSidebar = (open) => {

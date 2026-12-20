@@ -90,7 +90,7 @@ export async function activate(api) {
 
 清单声明 `"dependencies": ["base-ui"]`。宿主强制加载 `base-ui`，提供模板、基础 CSS、聊天交互和 `base-ui/v1` 服务。主题可以在 `activate` 时注册外观，只有选中的主题才会执行 `apply(root)`。优先级高者生效，同级后注册者生效。`claudecode-like-ui` 的优先级是 `-1`，默认主题 NeoLapis 使用 `0`。
 
-插件可通过 `api.service('base-ui/v1').dialog({ title, message, actions })` 显示继承当前主题的原生对话框。每个 action 可设 `{ label, value, primary }`；Promise 在选择后返回 `value`，Esc 或关闭时返回 `null`。`base-ui/v1.prompt({ title, message, options, multiple, placeholder, signal })` 显示带可选项和自由输入框的提问对话框；`multiple: true` 时返回选项/输入数组，否则返回字符串。传入 `questions: [{ question, options, multiple, placeholder }]` 可显示多题表单并返回答案数组（多选题为数组）。取消、Esc 或 `signal` 中止时返回 `null`。这些方法在界面挂载后可用。
+插件可通过 `api.service('base-ui/v1').dialog({ title, message, actions })` 显示继承当前主题的原生对话框，拖动标题栏可移动位置。每个 action 可设 `{ label, value, primary }`；Promise 在选择后返回 `value`，Esc 或关闭时返回 `null`。`base-ui/v1.prompt({ title, message, options, multiple, placeholder, signal })` 显示带可选项和自由输入框的提问对话框；`multiple: true` 时返回选项/输入数组，否则返回字符串。传入 `questions: [{ question, options, multiple, placeholder }]` 可显示多题表单并返回答案数组（多选题为数组）。取消、Esc 或 `signal` 中止时返回 `null`。这些方法在界面挂载后可用。
 
 ```js
 export function activate(api) {
@@ -179,6 +179,14 @@ await api.addStyle('./panel.css');
 
 - `api.registerCommand('/name', '说明', async (args, context) => '返回文本', options?)`：经典界面按空白拆分参数，命令需以 `/` 加小写字母开头。`context.view` 提供基础界面的 `busy`、`note`、`user`、`assistant`、`tool` 渲染回调。`/config` 和 `/plugin` 保留；避免与界面已有的 `/help`、`/new`、`/sessions`、`/clear`、`/settings`、`/theme`、`/compact`、`/continue` 冲突。命令默认在 `api.agent.task()` 中执行；需要直接调用 `api.agent.submit()` 渲染生成过程的命令可传 `{ managesTask: true }`。`api.commands()` 返回插件命令条目迭代器。
 - `api.registerService(name, service)` / `api.service(name)`：同一运行实例内共享 JS 对象，可以公开同步或异步方法。服务名与插件 ID 独立，不自动校验方法签名。
+- `api.registerPromptInjector(name, injector, { position = 'bottom' } = {})`：注册提示词注入器并返回注销函数。每次用户提交或重试时按插件加载与注册顺序依次 `await injector(ctx)`；`position` 可为 `top`（插入用户消息/系统提示词开头）或 `bottom`（默认，插入末尾）。`ctx` 包含 `{ input, prompt, kind, settings, workspace, sessionId, messages, systemPrompt, signal }`，其中 `kind` 为 `submit` 或 `retry`。注入器可返回字符串或字符串数组，按 `position` 补充到本次发送给模型的用户消息（不修改保存的会话历史与界面显示）；也可返回 `{ prompt?, userPrompt?, systemPrompt? }`，`prompt`/`userPrompt` 补充用户消息，`systemPrompt` 补充系统提示词。`messages` 为只读上下文，同一位置的结果按加载顺序拼接。
+
+```js
+api.registerPromptInjector('workspace-hint', ({ prompt }) =>
+  prompt.includes('workspace') ? '' : '请优先在 /workspace 中操作。',
+  { position: 'top' },
+);
+```
 - 启用 `environment-files` 后，`api.service('environment-files/v1')` 提供 `registerHandler(extension, handler)`、`open(path?)` 和 `extensions()`。文件处理器的 `preview(file)`、可选 `edit(file)` 与 `save(container, file)` 契约见 [README 文件预览处理器](../README.md#文件预览处理器)。处理器返回的 HTML 经过标签、属性白名单过滤。
 - `api.notify(name, detail)` / `api.on(name, handler)`：发布与订阅，处理函数直接收到 `detail`。宿主不等待异步监听器。自定义事件建议加插件前缀。
 
@@ -220,7 +228,7 @@ api.registerTool({
 });
 ```
 
-`schema.function.name` 是模型看到的名称。`run` 可返回字符串或可 JSON 序列化的值；失败时抛异常。写文件、执行代码、联网等有副作用的工具应设 `approval: true` 并向异步操作传递 `signal`；权限为「默认许可」时不弹审批框，「需要审批」时显示确认框。需要向用户提问的工具可调用 `api.service('base-ui/v1').prompt()`（参考 `plugins/ask-user`）。`api.registerToolSource(name, () => tools)` 注册同步返回工具数组的动态来源，适用于 MCP。不要在每轮模型请求时重复注册工具。
+`schema.function.name` 是模型看到的名称。`run` 可返回字符串或可 JSON 序列化的值；失败时抛异常。写文件、执行代码、联网等有副作用的工具应设 `approval: true` 并向异步操作传递 `signal`；权限为「默认许可」时不弹审批框，「需要审批」时显示确认框。`run(args, { signal, card, view })` 的 `card` 是当前工具卡片（如可用），提供 `approve`、`prompt`、`output`；需要向用户提问时可优先调用 `card.prompt(options, signal)` 将表单嵌在工具卡片内（参考 `plugins/ask-user`），没有卡片时回退到 `api.service('base-ui/v1').prompt()`。`api.registerToolSource(name, () => tools)` 注册同步返回工具数组的动态来源，适用于 MCP。不要在每轮模型请求时重复注册工具。
 
 ### 请求拦截器与 `api.fetch`
 

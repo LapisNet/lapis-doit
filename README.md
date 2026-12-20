@@ -44,7 +44,7 @@ python -m http.server 8080
 - **思考过程展开/缩略与持久化**：支持思考/推理的模型（含本地模型正文中的 `<think>...</think>` 标签自动拆分）在流式阶段显示折叠的动态尾部预览；正文开始或生成结束后自动折叠为带耗时与字数的摘要，并严格尊重用户手动展开/收起状态。思考内容与耗时随会话持久化到 IndexedDB，刷新或切换会话后恢复为默认折叠状态，点击可随时展开全文。
 - **Gemini 原生协议预设**：默认配置已启用 `provider-gemini` 插件，在「设置 → 提供商预设」中选择 Gemini（`https://generativelanguage.googleapis.com/v1beta`）即可直连原生多模态（图/音/视/PDF）与思考能力。
 - **Markdown、消息操作与智能防抢滚**：助手消息支持带语言标签和复制按钮的代码块、H1–H4 标题、列表、引用块、分隔线、GFM 表格、斜体与删除线渲染；消息头提供「复制」按钮，最新一轮及失败提示后提供「重试」按钮（不重复插入用户消息）。流式输出仅在滚动条接近底部时自动跟随，主动上翻查看历史或展开思考块时不会抢滚。
-- **向用户提问**：启用 `ask-user`（默认配置已启用）后，模型可调用 `ask_user` 工具弹出提问对话框，支持自由输入、单选/多选（`options` + `multiple: true`），以及通过 `questions[]` 一次提出多道题；回答作为工具结果返回模型。
+- **向用户提问**：启用 `ask-user`（默认配置已启用）后，模型可调用 `ask_user` 工具在工具卡片内展示提问表单，支持自由输入、单选/多选（`options` + `multiple: true`），以及通过 `questions[]` 一次提出多道题；回答作为工具结果返回模型。
 
 如果 `run_js` 报执行器启动超时，检查 `plugins/js-sandbox/runner.html` 和 `runner.js` 是否随站点部署。自定义 CSP 需允许父页面嵌入同源执行器；执行器自身的策略允许 Blob Worker 和 JS 求值。若父页面使用 COEP，`runner.html` 也需要对应的 COEP（`server.py` 和 `/coi` 会自动加头）。
 
@@ -131,7 +131,7 @@ export async function activate(api) {
 ```
 
 - 模板用 `html` 或 `path`，以 `selector` 或 `slot`（如 `header`、`composer`、`settings`）定位，可选 `append`、`prepend`、`before`、`after`。样式用 `await api.addStyle(path)` 加载。
-- 注册点包括 `registerCommand`、`registerTool` / `registerToolSource`、`registerProvider`、`registerRuntime`、`registerService` 和 `registerView`。参考 [`plugins/`](plugins/) 的内置实现。
+- 注册点包括 `registerCommand`、`registerTool` / `registerToolSource`、`registerPromptInjector`、`registerProvider`、`registerRuntime`、`registerService` 和 `registerView`。提示词注入器可在用户发送或重试时补充用户提示词/系统提示词。参考 [`plugins/`](plugins/) 的内置实现。
 - 用 `api.on` 订阅 `mounted`、`settings`、`turn:start`、`message`、`tool:result`、`turn:end` 等事件。切换配置时宿主会销毁旧插件实例并中止 `api.signal`；额外资源用 `api.cleanup(fn)` 或返回清理函数。注册逻辑放在 `activate` 中。
 
 ## 验证

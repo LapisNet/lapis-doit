@@ -1,7 +1,9 @@
-const GITHUB = 'raw.githubusercontent.com';
+const GITHUB = ['raw.githubusercontent.com', 'github.com'];
+const GITHUB_RAW = GITHUB[0];
 
 export function httpUrl(value, base) {
-  const url = new URL(value, base);
+  const fallbackBase = globalThis.location?.href ?? globalThis.location?.origin;
+  const url = new URL(value, base ?? fallbackBase);
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
     throw new Error(`不支持的地址：${value}`);
   }
@@ -10,7 +12,7 @@ export function httpUrl(value, base) {
 
 export function mirrorUrl(value, mirror) {
   const url = httpUrl(value);
-  if (!mirror || url.hostname !== GITHUB) return url.href;
+  if (!mirror || !GITHUB.includes(url.hostname)) return url.href;
   return httpUrl(mirror.includes('{url}') ? mirror.replaceAll('{url}', url.href)
     : `${mirror.replace(/\/+$/, '')}/${url.href}`).href;
 }
@@ -52,7 +54,7 @@ export function sourceUrl(source, kind, aliases, base, catalogUrl = base, gitSou
   const repo = /^([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:@([\w./-]+))?$/.exec(value)
     || /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?(?:#([\w./-]+))?$/.exec(value);
   if (repo && !repo.slice(1).some((part) => part?.split('/').some((p) => p === '..' || p === '.'))) {
-    return `https://${GITHUB}/${repo[1]}/${repo[2]}/${repo[3] || 'HEAD'}/${filename}`;
+    return `https://${GITHUB_RAW}/${repo[1]}/${repo[2]}/${repo[3] || 'HEAD'}/${filename}`;
   }
   const url = httpUrl(value, base);
   if (url.pathname.endsWith('/')) url.pathname += filename;
@@ -69,7 +71,7 @@ export async function readAsset(url, mirror, type = 'json') {
 export async function importPlugin(entry, mirror) {
   const url = mirrorUrl(entry, mirror);
   let importError;
-  if (new URL(entry).hostname !== GITHUB) {
+  if (!GITHUB.includes(new URL(entry).hostname)) {
     try { return await import(url); }
     catch (error) { importError = error; }
   }

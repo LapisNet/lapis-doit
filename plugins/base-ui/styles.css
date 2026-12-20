@@ -1099,7 +1099,8 @@ html, body {
   overflow: hidden;
 }
 
-.tool-approval {
+.tool-approval,
+.tool-prompt {
   margin-top: 8px;
   padding: 10px 12px;
   background: var(--bg-card);
@@ -1109,6 +1110,44 @@ html, body {
   flex-direction: column;
   gap: 8px;
   animation: popupUp 0.25s var(--ease-spring) both;
+}
+
+.tool-prompt {
+  font-family: var(--font-sans);
+}
+
+.tool-prompt .prompt-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tool-prompt .prompt-message {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tool-prompt [data-prompt-options] {
+  align-items: stretch;
+}
+
+.tool-prompt [data-prompt-options] button {
+  flex: 1 1 140px;
+  text-align: left;
+}
+
+.tool-prompt textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+}
+
+.tool-prompt [data-prompt-status] {
+  margin: 0;
+  min-height: 1em;
+  font-size: 12px;
+  color: var(--red);
 }
 
 .tool-approval-actions {
@@ -1835,6 +1874,16 @@ html, body {
   padding: 13px 16px;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
+}
+
+.dialog-drag-handle {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.dialog-drag-handle.is-dragging {
+  cursor: grabbing;
 }
 
 .dialog-footer {

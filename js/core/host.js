@@ -65,7 +65,7 @@ export class PluginHost {
     const styles = [];
     const mounts = [];
     const ready = [];
-    const registries = Object.fromEntries(['commands', 'providers', 'runtimes', 'tools', 'toolSources', 'services', 'views'].map((key) => [key, new Map()]));
+    const registries = Object.fromEntries(['commands', 'providers', 'runtimes', 'tools', 'toolSources', 'services', 'views', 'promptInjectors'].map((key) => [key, new Map()]));
     const interceptorRegistry = new Map();
     let nextInterceptorSeq = 0;
     const INTERCEPTOR_SCOPES = new Set(['http', 'model', 'tool']);
@@ -297,6 +297,7 @@ export class PluginHost {
       ...shared,
       tools: registries.tools,
       toolSources: () => registries.toolSources.values(),
+      promptInjectors: () => registries.promptInjectors.values(),
       runModelInterceptors: (ctx, terminal) => runInterceptorChain('model', ctx, terminal),
       runToolInterceptors: (ctx, terminal) => runInterceptorChain('tool', ctx, terminal),
     });
@@ -328,6 +329,14 @@ export class PluginHost {
           },
           registerTool: (tool) => register('tools', tool.schema.function.name, tool),
           registerToolSource: (name, source) => register('toolSources', name, source),
+          registerPromptInjector: (name, injector, options = {}) => {
+            if (typeof name !== 'string' || !name.trim()) throw new Error('无效的提示词注入器名称');
+            if (typeof injector !== 'function') throw new Error(`提示词注入器 ${name} 必须是函数`);
+            const rawPosition = options?.position ?? 'bottom';
+            const position = ({ top: 'top', prepend: 'top', before: 'top', bottom: 'bottom', append: 'bottom', after: 'bottom' })[rawPosition];
+            if (!position) throw new Error(`提示词注入器 ${name} 的 position 必须是 top 或 bottom`);
+            return register('promptInjectors', name, { pluginId: manifest.id, position, run: injector });
+          },
           registerService: (name, service) => register('services', name, service),
           registerView: (name, mount) => register('views', name, mount),
           registerInterceptor: (name, handlerOrSpec, options) => registerInterceptor(manifest.id, name, handlerOrSpec, options),

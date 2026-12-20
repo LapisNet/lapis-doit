@@ -62,14 +62,19 @@ export function activate(api) {
       const suffix = questions.length > 1 ? ` 等 ${questions.length} 题` : args.multiple ? '（多选）' : '';
       return `${String(first || '向用户提问').slice(0, 100)}${suffix}`;
     },
-    async run(args, { signal } = {}) {
+    async run(args, { signal, card } = {}) {
       const ui = api.service('base-ui/v1');
-      if (typeof ui?.prompt !== 'function') throw new Error('ask_user 需要可用的 base-ui 界面');
-      const promptOptions = { title: 'AI 向你提问', signal };
+      const prompt = typeof card?.prompt === 'function'
+        ? (options) => card.prompt(options, signal)
+        : typeof ui?.prompt === 'function'
+          ? (options) => ui.prompt({ ...options, signal })
+          : null;
+      if (!prompt) throw new Error('ask_user 需要可用的 base-ui 界面');
+      const promptOptions = { title: 'AI 向你提问' };
       if (Array.isArray(args.questions) && args.questions.length) {
         const questions = args.questions.map(normalizeQuestion).filter(Boolean);
         if (!questions.length) throw new Error('questions 需要包含至少一个有效问题');
-        const answers = await ui.prompt({ ...promptOptions, questions });
+        const answers = await prompt({ ...promptOptions, questions });
         if (answers === null || answers === undefined) throw new Error('用户取消了回答');
         const lines = questions.map((item, index) => {
           const answer = Array.isArray(answers) ? answers[index] : undefined;
@@ -80,7 +85,7 @@ export function activate(api) {
       const question = String(args.question ?? '').trim();
       if (!question) throw new Error('question 不能为空');
       const multiple = !!args.multiple;
-      const answer = await ui.prompt({
+      const answer = await prompt({
         ...promptOptions,
         message: question,
         options: normalizeOptions(args.options ?? args.choices),

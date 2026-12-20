@@ -88,7 +88,51 @@ export function createAgent(api) {
     }
     return tools;
   };
-  const runLoop = async (messages, view, { limit, provider, settings, systemPrompt, signal }) => {
+  const runPromptInjectors = async ({ input, kind, settings, systemPrompt, messages, signal }) => {
+    const injectors = [...(api.promptInjectors?.() || [])];
+    const result = { topSystemPrompt: '', bottomSystemPrompt: '', topUserPrompt: '', bottomUserPrompt: '' };
+    if (!injectors.length) return result;
+    const prompt = messageText(input);
+    const ctx = {
+      input,
+      prompt,
+      kind,
+      settings,
+      workspace,
+      sessionId: current().id,
+      messages,
+      systemPrompt,
+      signal,
+    };
+    const topSystem = [];
+    const bottomSystem = [];
+    const topUser = [];
+    const bottomUser = [];
+    const addString = (target, value) => {
+      if (value == null) return;
+      if (Array.isArray(value)) { for (const item of value) addString(target, item); return; }
+      if (typeof value === 'string' && value.trim()) target.push(value);
+    };
+    for (const entry of injectors) {
+      const output = await entry.run(ctx);
+      const userParts = entry.position === 'top' ? topUser : bottomUser;
+      const systemParts = entry.position === 'top' ? topSystem : bottomSystem;
+      if (typeof output === 'string' || Array.isArray(output)) {
+        addString(userParts, output);
+      } else if (output && typeof output === 'object') {
+        addString(userParts, output.prompt ?? output.userPrompt);
+        addString(systemParts, output.systemPrompt);
+      }
+    }
+    return {
+      topSystemPrompt: topSystem.join('\n\n'),
+      bottomSystemPrompt: bottomSystem.join('\n\n'),
+      topUserPrompt: topUser.join('\n\n'),
+      bottomUserPrompt: bottomUser.join('\n\n'),
+    };
+  };
+
+  const runLoop = async (messages, view, { limit, provider, settings, systemPrompt, signal, userPromptInjection = null }) => {
     const permissionMode = () => {
       const currentSettings = api.settings();
       if (currentSettings.permissionMode === 'allow' || currentSettings.permissionMode === 'ask') return currentSettings.permissionMode;
@@ -103,7 +147,28 @@ export function createAgent(api) {
       const tools = listTools();
       const toolSchemas = [...tools.values()].map((t) => t.schema);
       const output = view.assistant?.() || nullView;
-      const visible = messages.filter((message) => message.role !== 'local_tool');
+      const visible = (() => {
+        const list = messages.filter((message) => message.role !== 'local_tool');
+        const top = userPromptInjection?.top || '';
+        const bottom = userPromptInjection?.bottom || '';
+        if (!top && !bottom) return list;
+        let index = -1;
+        for (let i = list.length - 1; i >= 0; i--) {
+          if (list[i].role === 'user') { index = i; break; }
+        }
+        if (index < 0) return list;
+        const source = list[index];
+        let content;
+        if (Array.isArray(source.content)) {
+          const parts = [...source.content];
+          if (top) parts.unshift({ type: 'text', text: top });
+          if (bottom) parts.push({ type: 'text', text: bottom });
+          content = parts;
+        } else {
+          content = [top, source.content ?? '', bottom].filter(Boolean).join('\n\n');
+        }
+        return [...list.slice(0, index), { ...source, content }, ...list.slice(index + 1)];
+      })();
       const context = api.service?.('context-manager/v1');
       let requestMessages = visible;
       if (context?.prepare) {
@@ -243,7 +308,7 @@ export function createAgent(api) {
               throw new Error('User denied permission to run this tool.');
             }
             signal.throwIfAborted();
-            return await tool.run(toolCtx.args, { signal });
+            return await tool.run(toolCtx.args, { signal, card: activeCard, view });
           });
           result = typeof value === 'string' ? value : JSON.stringify(value) ?? '';
         } catch (error) {
@@ -348,7 +413,7 @@ export function createAgent(api) {
       const limit = Number.isSafeInteger(settings.maxToolCalls) && settings.maxToolCalls > 0 ? settings.maxToolCalls : Infinity;
       const provider = api.provider(settings.provider);
       if (!provider || !settings.baseUrl || !settings.model) throw new Error('请先配置可用的模型提供商、API 地址和模型名');
-      const systemPrompt = `You are PortaCode, a browser-native coding assistant. Inspect existing files before editing. Use the tools available in this workspace. ${api.runtime()?.instructions || ''}`;
+      const baseSystemPrompt = `You are PortaCode, a browser-native coding assistant. Inspect existing files before editing. Use the tools available in this workspace. ${api.runtime()?.instructions || ''}`;
       const userContent = normalizeUserInput(input);
       controller = new AbortController();
       const { signal } = controller;
@@ -362,7 +427,9 @@ export function createAgent(api) {
         api.notify('turn:start', { text: messageText(userContent), content: userContent });
         await persist();
         if (untitled) api.notify('sessions:changed');
-        await runLoop(messages, view, { limit, provider, settings, systemPrompt, signal });
+        const injected = await runPromptInjectors({ input: userContent, kind: 'submit', settings, systemPrompt: baseSystemPrompt, messages, signal });
+        const systemPrompt = [injected.topSystemPrompt, baseSystemPrompt, injected.bottomSystemPrompt].filter(Boolean).join('\n\n');
+        await runLoop(messages, view, { limit, provider, settings, systemPrompt, signal, userPromptInjection: { top: injected.topUserPrompt, bottom: injected.bottomUserPrompt } });
       } finally {
         controller = null;
         view.busy?.(false);
@@ -375,7 +442,7 @@ export function createAgent(api) {
       const limit = Number.isSafeInteger(settings.maxToolCalls) && settings.maxToolCalls > 0 ? settings.maxToolCalls : Infinity;
       const provider = api.provider(settings.provider);
       if (!provider || !settings.baseUrl || !settings.model) throw new Error('请先配置可用的模型提供商、API 地址和模型名');
-      const systemPrompt = `You are PortaCode, a browser-native coding assistant. Inspect existing files before editing. Use the tools available in this workspace. ${api.runtime()?.instructions || ''}`;
+      const baseSystemPrompt = `You are PortaCode, a browser-native coding assistant. Inspect existing files before editing. Use the tools available in this workspace. ${api.runtime()?.instructions || ''}`;
       const messages = await history();
       let lastUserIndex = -1;
       for (let i = messages.length - 1; i >= 0; i--) {
@@ -391,7 +458,9 @@ export function createAgent(api) {
         messages.splice(lastUserIndex + 1, messages.length, ...keptLocal);
         await persist();
         api.notify('turn:start', { text: messageText(userContent), content: userContent, retry: true });
-        await runLoop(messages, view, { limit, provider, settings, systemPrompt, signal });
+        const injected = await runPromptInjectors({ input: userContent, kind: 'retry', settings, systemPrompt: baseSystemPrompt, messages, signal });
+        const systemPrompt = [injected.topSystemPrompt, baseSystemPrompt, injected.bottomSystemPrompt].filter(Boolean).join('\n\n');
+        await runLoop(messages, view, { limit, provider, settings, systemPrompt, signal, userPromptInjection: { top: injected.topUserPrompt, bottom: injected.bottomUserPrompt } });
       } finally {
         controller = null;
         view.busy?.(false);
