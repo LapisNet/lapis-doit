@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lightweight zero-dependency HTTP + HTTPS static server with COOP/COEP headers for PortaCode."""
+"""Lightweight zero-dependency HTTP + HTTPS static server with COOP/COEP headers for Lapis DoIt."""
 import http.server
 import socketserver
 import ssl
@@ -39,7 +39,7 @@ class ReusableTCPServer(socketserver.ThreadingTCPServer):
 
 def serve_http():
     with ReusableTCPServer(("0.0.0.0", HTTP_PORT), COIHandler) as httpd:
-        print(f"PortaCode HTTP  serving {ROOT} on http://0.0.0.0:{HTTP_PORT}", flush=True)
+        print(f"Lapis DoIt HTTP  serving {ROOT} on http://0.0.0.0:{HTTP_PORT}", flush=True)
         httpd.serve_forever()
 
 
@@ -51,7 +51,7 @@ def serve_https():
     ctx.load_cert_chain(certfile=CERT_FILE, keyfile=KEY_FILE)
     with ReusableTCPServer(("0.0.0.0", HTTPS_PORT), COIHandler) as httpd:
         httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
-        print(f"PortaCode HTTPS serving {ROOT} on https://0.0.0.0:{HTTPS_PORT}", flush=True)
+        print(f"Lapis DoIt HTTPS serving {ROOT} on https://0.0.0.0:{HTTPS_PORT}", flush=True)
         httpd.serve_forever()
 
 

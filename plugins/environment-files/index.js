@@ -23,9 +23,7 @@
  */
 import { registerBuiltInHandlers, safeMarkup } from './handlers.js';
 
-const JSZIP = 'https://esm.sh/jszip@3.10.1?bundle';
-const FILE_LIMIT = 5000;
-const ZIP_BYTE_LIMIT = 64 * 1024 * 1024;
+import { createZip, registerArchiveTools, FILE_LIMIT } from './archive.js';
 const MAX_PREVIEW_BYTES = 4 * 1024 * 1024;
 const MAX_EDIT_BYTES = 1024 * 1024;
 const FILE_ICON = `<svg class="environment-files-icon" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
@@ -35,6 +33,17 @@ const FOLDER_ICON = `<svg class="environment-files-icon" viewBox="0 0 20 20" ari
   <path fill="#d99525" d="M1 5a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z"/>
   <path fill="#ffc452" d="M1 7h18v8a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z"/>
 </svg>`;
+const ACTIONS = {
+  preview: ['打开', 'M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z'],
+  compress: ['压缩', 'M4 3h16v18H4zM10 3v3h4v3h-4v3h4v3h-4v3h4'],
+  rename: ['重命名', 'M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4M13 21h8'],
+  move: ['移动', 'M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4'],
+  copy: ['复制', 'M9 9h12v12H9zM5 15H3V3h12v2'],
+  save: ['保存', 'M3 3h14l4 4v14H3zM7 3v6h9V3M7 21v-8h10v8'],
+  download: ['下载', 'M12 3v12m-5-5 5 5 5-5M3 16v5h18v-5'],
+  delete: ['删除', 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7'],
+};
+const icon = (path) => `<svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${path}"/></svg>`;
 const escape = (value) => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const basename = (path) => path.split('/').at(-1);
 const parent = (path) => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
@@ -91,10 +100,11 @@ export async function activate(api) {
       const operationForm = $('[data-files-operation-form]');
       const operationValue = $('[data-operation-value]');
       const runtime = api.runtime();
-      if (!toggle || !chat || !composer || !view || !operation) return;
       const filesApi = runtime && ['listFiles', 'readFile', 'writeFile', 'readBytes', 'writeBytes', 'fileSize', 'deleteFile', 'listDirectory', 'createDirectory', 'deleteDirectory'].every((key) => typeof runtime[key] === 'function')
         ? runtime : null;
-      let current = '', busy = false, operating = false, previewRequest = 0, refreshQueue = Promise.resolve(), selected = null, zipModule, submittingPath = false;
+      if (filesApi) registerArchiveTools(api, filesApi);
+      if (!toggle || !chat || !composer || !view || !operation) return;
+      let current = '', busy = false, operating = false, previewRequest = 0, refreshQueue = Promise.resolve(), selected = null, submittingPath = false;
       const on = (element, name, callback) => element?.addEventListener(name, callback, { signal: api.signal });
       const task = (callback) => Promise.resolve().then(callback).catch((error) => say(error.message, true));
       // Browsing never acquires the agent lock. Serialize only workspace mutations.
@@ -213,11 +223,23 @@ export async function activate(api) {
         row.append(mime);
         {
           const menu = document.createElement('details'); menu.className = 'environment-files-menu';
-          const summary = document.createElement('summary'); summary.textContent = '⋯'; summary.setAttribute('aria-label', `${entry.name} 操作`); menu.append(summary);
-          const actions = entry.type === 'special' ? ['compress'] : entry.type === 'directory' ? ['compress', 'rename', 'move', 'copy', 'delete'] : ['preview', 'compress', 'rename', 'move', 'copy', 'save', 'download', 'delete'];
+          const summary = document.createElement('summary');
+          summary.innerHTML = icon('M5 12h.5M12 12h.5M19 12h.5');
+          summary.setAttribute('aria-label', `${entry.name} 操作`);
+          menu.append(summary);
+          const actions = entry.type === 'special' ? ['compress'] : entry.type === 'directory' ? ['compress', 'rename', 'move', 'copy', 'delete'] : Object.keys(ACTIONS);
           const items = document.createElement('div'); items.className = 'environment-files-menu-items';
+          if (actions.length === 8) items.classList.add('environment-files-menu-grid');
+          menu.addEventListener('toggle', () => {
+            if (!menu.open) return;
+            for (const other of list.querySelectorAll('details[open]')) if (other !== menu) other.open = false;
+            items.scrollIntoView({ block: 'nearest' });
+          });
           for (const action of actions) {
-            const button = document.createElement('button'); button.type = 'button'; button.textContent = ({ compress: '压缩', rename: '重命名', move: '移动', copy: '复制', save: '保存', download: '下载', delete: '删除', preview: '打开' })[action];
+            const [label, path] = ACTIONS[action];
+            const button = document.createElement('button'); button.type = 'button';
+            button.innerHTML = icon(path);
+            button.append(label);
             button.onclick = () => {
               menu.open = false;
               let saveHandle;
@@ -399,30 +421,14 @@ export async function activate(api) {
       const zipFiles = async (directory, name, isDirectory = true, outputDirectory = parent(directory)) => {
         if (!filesApi) throw new Error('当前运行时没有工作区文件接口');
         say('正在加载 JSZip…');
-        zipModule ||= import(JSZIP).catch((error) => { zipModule = null; throw error; });
-        const module = await zipModule;
-        const Zip = module.default || module;
-        const zip = new Zip();
         const destination = `${outputDirectory ? `${outputDirectory}/` : ''}${name}`;
-        const items = isDirectory ? await tree(directory) : [directory];
-        const included = isDirectory ? items.filter((path) => path !== destination) : items;
-        if (included.length > FILE_LIMIT) throw new Error(`目录超过 ${FILE_LIMIT} 个文件，无法压缩`);
-        const dirs = isDirectory ? await directoriesTree(directory) : [];
-        if (dirs.length > FILE_LIMIT) throw new Error(`目录包含超过 ${FILE_LIMIT} 个子目录，无法压缩`);
-        if (isDirectory) for (const path of dirs) zip.folder(path.slice(directory.length).replace(/^\//, ''));
-        let totalBytes = 0;
-        for (const path of included) {
-          totalBytes += await filesApi.fileSize(absolute(path));
-          if (totalBytes > ZIP_BYTE_LIMIT) throw new Error(`压缩内容超过 ${ZIP_BYTE_LIMIT / 1024 / 1024} MiB 限制`);
-        }
-        for (const path of included) zip.file(isDirectory ? path.slice(directory.length).replace(/^\//, '') : basename(path), await filesApi.readBytes(absolute(path)));
-        const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+        const { bytes, count } = await createZip(filesApi, directory, destination, isDirectory, api.signal);
         if (!await confirmOverwrite(destination, 'file')) { say('已取消压缩'); return; }
         await mutate(async () => {
           await filesApi.createDirectory(absolute(outputDirectory));
           await filesApi.writeBytes(absolute(destination), bytes);
         });
-        say(`已创建 ${name}，包含 ${included.length} 个文件`);
+        say(`已创建 ${name}，包含 ${count} 个文件`);
       };
       const handleAction = async (action, entry, saveHandlePromise) => {
         if (busy || operating) return;

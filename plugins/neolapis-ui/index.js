@@ -6,7 +6,7 @@ async function applyTheme(api, root) {
   await api.addStyle('./styles.css');
   const brand = root.querySelector('.brand-name');
   if (brand) {
-    brand.innerHTML = '<span class="neo-star" aria-hidden="true">✦</span> PortaCode <span class="neo-slash">/</span> Neo<span class="neo-pink">Lapis</span>';
+    brand.innerHTML = '<span class="neo-star" aria-hidden="true">✦</span> Lapis DoIt <span class="neo-slash">/</span> Neo<span class="neo-pink">Lapis</span>';
   }
   const hero = root.querySelector('.welcome-hero');
   if (hero) {
@@ -28,7 +28,7 @@ async function applyTheme(api, root) {
   }
   api.on('mounted', () => {
     const previousTitle = document.title;
-    document.title = '✦ PortaCode / NeoLapis';
+    document.title = '✦ Lapis DoIt / NeoLapis';
     document.documentElement.dataset.skin = 'neolapis';
     api.cleanup(() => {
       document.title = previousTitle;

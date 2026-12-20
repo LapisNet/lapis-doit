@@ -19,7 +19,7 @@ export function activate(api) {
       frame.sandbox = 'allow-scripts';
       // Opaque iframe navigations may bypass the COI Service Worker on static hosts.
       if (window.crossOriginIsolated && 'credentialless' in frame) frame.credentialless = true;
-      frame.title = 'PortaCode JS runner';
+      frame.title = 'Lapis DoIt JS runner';
       const { port1, port2 } = new MessageChannel();
       let operations = 0;
       let running = false;

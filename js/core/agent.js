@@ -413,7 +413,7 @@ export function createAgent(api) {
       const limit = Number.isSafeInteger(settings.maxToolCalls) && settings.maxToolCalls > 0 ? settings.maxToolCalls : Infinity;
       const provider = api.provider(settings.provider);
       if (!provider || !settings.baseUrl || !settings.model) throw new Error('请先配置可用的模型提供商、API 地址和模型名');
-      const baseSystemPrompt = `You are PortaCode, a browser-native coding assistant. Inspect existing files before editing. Use the tools available in this workspace. ${api.runtime()?.instructions || ''}`;
+      const baseSystemPrompt = `You are Lapis DoIt, a browser-native coding assistant. Inspect existing files before editing. Use the tools available in this workspace. ${api.runtime()?.instructions || ''}`;
       const userContent = normalizeUserInput(input);
       controller = new AbortController();
       const { signal } = controller;
@@ -442,7 +442,7 @@ export function createAgent(api) {
       const limit = Number.isSafeInteger(settings.maxToolCalls) && settings.maxToolCalls > 0 ? settings.maxToolCalls : Infinity;
       const provider = api.provider(settings.provider);
       if (!provider || !settings.baseUrl || !settings.model) throw new Error('请先配置可用的模型提供商、API 地址和模型名');
-      const baseSystemPrompt = `You are PortaCode, a browser-native coding assistant. Inspect existing files before editing. Use the tools available in this workspace. ${api.runtime()?.instructions || ''}`;
+      const baseSystemPrompt = `You are Lapis DoIt, a browser-native coding assistant. Inspect existing files before editing. Use the tools available in this workspace. ${api.runtime()?.instructions || ''}`;
       const messages = await history();
       let lastUserIndex = -1;
       for (let i = messages.length - 1; i >= 0; i--) {

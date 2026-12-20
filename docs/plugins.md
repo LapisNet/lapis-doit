@@ -1,4 +1,4 @@
-# PortaCode 插件开发指南 · API v1
+# Lapis DoIt 插件开发指南 · API v1
 
 插件是一个 JSON 清单加一个浏览器可加载的 ES 模块。宿主调用模块导出的 `activate(api)`。插件可以通过 `api.registerService(name, object)` **公开方法给其他插件**，通过 `api.registerTool(tool)` **公开工具给模型**。两者独立，注册服务不会自动把方法加入模型工具列表。
 
@@ -60,7 +60,7 @@ export async function activate(api) {
     throw new Error('welcome 需要 greeting/v1.greet(name)');
   }
   api.registerCommand('/hello', '向指定的人问好', (args) =>
-    greeting.greet(args.join(' ') || 'PortaCode'));
+    greeting.greet(args.join(' ') || 'Lapis DoIt'));
 
   await api.addTemplate({
     slot: 'composer',
@@ -68,7 +68,7 @@ export async function activate(api) {
   });
   api.afterMount((root) => {
     root.querySelector('[data-welcome-button]')?.addEventListener('click', () => {
-      api.notify('note', greeting.greet('PortaCode'));
+      api.notify('note', greeting.greet('Lapis DoIt'));
     }, { signal: api.signal });
   });
 }
@@ -187,7 +187,7 @@ api.registerPromptInjector('workspace-hint', ({ prompt }) =>
   { position: 'top' },
 );
 ```
-- 启用 `environment-files` 后，`api.service('environment-files/v1')` 提供 `registerHandler(extension, handler)`、`open(path?)` 和 `extensions()`。文件处理器的 `preview(file)`、可选 `edit(file)` 与 `save(container, file)` 契约见 [README 文件预览处理器](../README.md#文件预览处理器)。处理器返回的 HTML 经过标签、属性白名单过滤。
+- 启用 `environment-files` 后，`api.service('environment-files/v1')` 提供 `registerHandler(extension, handler)`、`open(path?)` 和 `extensions()`。插件也注册 `zip_files` 与 `unzip_files` 工作区工具；压缩和解压实现位于 `plugins/environment-files/archive.js`。文件处理器的 `preview(file)`、可选 `edit(file)` 与 `save(container, file)` 契约见 [README 文件预览处理器](../README.md#文件预览处理器)。处理器返回的 HTML 经过标签、属性白名单过滤。
 - `api.notify(name, detail)` / `api.on(name, handler)`：发布与订阅，处理函数直接收到 `detail`。宿主不等待异步监听器。自定义事件建议加插件前缀。
 
 | 事件 | 数据 |
@@ -251,7 +251,7 @@ api.registerInterceptor('my-auth-header', {
   priority: 10,
   kinds: ['model:chat'],
   async http(ctx, next) {
-    ctx.headers.set('X-Client', 'PortaCode');
+    ctx.headers.set('X-Client', 'Lapis DoIt');
     if (ctx.json) ctx.json.temperature ??= 0.2;
     return next();
   },

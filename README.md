@@ -1,4 +1,4 @@
-# PortaCode
+# Lapis DoIt
 
 纯前端 Coding Agent，使用原生 HTML、CSS 和 ES Modules，无需构建。核心负责启动、配置、插件生命周期、会话和 Agent 循环；界面、执行环境、模型协议和工具由插件注册。
 
@@ -48,6 +48,17 @@ python -m http.server 8080
 
 如果 `run_js` 报执行器启动超时，检查 `plugins/js-sandbox/runner.html` 和 `runner.js` 是否随站点部署。自定义 CSP 需允许父页面嵌入同源执行器；执行器自身的策略允许 Blob Worker 和 JS 求值。若父页面使用 COEP，`runner.html` 也需要对应的 COEP（`server.py` 和 `/coi` 会自动加头）。
 
+### ZIP 工具
+
+默认启用的 `environment-files` 提供两个需要工具写入权限的调用，按需加载 JSZip 3.10.1：
+
+| 工具 | 参数示例 | 作用 |
+| --- | --- | --- |
+| `zip_files` | `{"source":"docs","destination":"docs.zip"}` | 压缩单个文件或目录内容，保留子目录、空目录和二进制文件。 |
+| `unzip_files` | `{"source":"docs.zip","destination":"restored"}` | 将 ZIP 解压到新目录。 |
+
+路径相对于 `/workspace`，也可填写工作区内的绝对路径。两个工具均拒绝覆盖已有目标。每个 ZIP 最多 5000 项，未压缩内容合计不超过 64 MiB；解压时 ZIP 本身最大 72 MiB。文件菜单的八个操作按两行四列显示。
+
 ### 文件预览处理器
 
 文件预览处理器通过 `api.service('environment-files/v1').registerHandler('ext', handler)` 注册。`handler.preview(file)` 返回 HTML；可选的 `handler.edit(file)` 返回编辑器 HTML，并由 `handler.save(container, file)` 保存。文件句柄提供 `path`、`name`、`extension`、`size()`、`readText()`、`writeText(text)`、`readBytes()`、`writeBytes(bytes)`。处理器的 HTML 会经标签和属性白名单过滤。完整示例见 [`plugins/environment-files/handlers.js`](plugins/environment-files/handlers.js)。
@@ -71,7 +82,7 @@ GitHub 文件镜像可在 GUI 填 `https://mirror.example/{url}`，其中 `{url}
 
 ```text
 /plugin load team:tools/my-plugin@main
-/config load team:tools/portacode-config@main
+/config load team:tools/lapis-doit-config@main
 ```
 
 面板的来源字段也接受同样的写法，Git 源设置保存在当前浏览器。Raw 文件必须能在不带登录凭据时读取，跨域时还需允许应用来源通过 CORS。如果仓库要求登录，可以在团队内网发布供应用读取的静态副本。同样适用上述 JavaScript MIME 要求。
@@ -117,7 +128,7 @@ GitHub 文件镜像可在 GUI 填 `https://mirror.example/{url}`，其中 `{url}
 
 ```js
 export async function activate(api) {
-  api.registerCommand('/hello', '示例命令', () => '你好，PortaCode');
+  api.registerCommand('/hello', '示例命令', () => '你好，Lapis DoIt');
   await api.addTemplate({
     selector: '#composer-form', position: 'before',
     html: '<button type="button" id="hello-button">你好</button>',
@@ -136,4 +147,4 @@ export async function activate(api) {
 
 ## 验证
 
-`python tests/browser_smoke.py` 使用 Playwright 和 Edge 跑端到端验证，模型和 GitHub 镜像使用本地响应。可用 `PORTACODE_BROWSER_CHANNEL` 切换浏览器通道（空字符串使用 Playwright Chromium）。设置 `PORTACODE_TEST_ALPINE=1` 还会验证真实 PortaBox/CDN 启动和 COI 路径；设置 `PORTACODE_TEST_XTERM=1` 使用真实 xterm.js CDN，默认检查纯文本降级。
+`python tests/browser_smoke.py` 使用 Playwright 和 Edge 跑端到端验证，模型和 GitHub 镜像使用本地响应。可用 `LAPIS_DOIT_BROWSER_CHANNEL` 切换浏览器通道（空字符串使用 Playwright Chromium，也兼容旧变量 `PORTACODE_BROWSER_CHANNEL`）。设置 `LAPIS_DOIT_TEST_ALPINE=1` 还会验证真实 PortaBox/CDN 启动和 COI 路径；设置 `LAPIS_DOIT_TEST_XTERM=1` 使用真实 xterm.js CDN。两个变量也兼容旧的 `PORTACODE_TEST_ALPINE` 与 `PORTACODE_TEST_XTERM`。

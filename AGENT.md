@@ -1,4 +1,4 @@
-# PortaCode 开发指南
+# lapis-doit 开发指南
 
 给接手项目的开发者和编码 Agent。首次修改前先看 [README](README.md) 和 [插件开发指南](docs/plugins.md)。当前行为以代码和配置为准。
 
@@ -44,10 +44,10 @@ python -m pip install playwright
 python tests/browser_smoke.py
 ```
 
-测试默认使用已安装的 Edge；可用 `PORTACODE_BROWSER_CHANNEL` 指定其他 Playwright 通道。测试会启动临时静态服务器，模型和 GitHub 镜像使用模拟响应。验证 Alpine 需可访问 ESM CDN：
+测试默认使用已安装的 Edge；可用 `LAPIS_DOIT_BROWSER_CHANNEL`（兼容 `PORTACODE_BROWSER_CHANNEL`）指定其他 Playwright 通道。测试会启动临时静态服务器，模型和 GitHub 镜像使用模拟响应。验证 Alpine 需可访问 ESM CDN：
 
 ```powershell
-$env:PORTACODE_TEST_ALPINE = '1'
+$env:LAPIS_DOIT_TEST_ALPINE = '1'
 python tests/browser_smoke.py
 ```
 

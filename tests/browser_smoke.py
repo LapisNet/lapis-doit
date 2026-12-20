@@ -31,7 +31,7 @@ def main():
     with http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright() as pw:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         base = f'http://127.0.0.1:{server.server_port}'
-        channel = os.environ.get('PORTACODE_BROWSER_CHANNEL', 'msedge')
+        channel = os.environ.get('LAPIS_DOIT_BROWSER_CHANNEL', os.environ.get('PORTACODE_BROWSER_CHANNEL', 'msedge'))
         browser = pw.chromium.launch(channel=channel or None)
         page = browser.new_page()
         page.set_default_timeout(6000)
@@ -83,8 +83,8 @@ def main():
         skin = page.get_by_role('switch', name='neolapis-ui', exact=True)
         expect(skin).to_be_checked()
         page.locator('#porta-close').click()
-        expect(page).to_have_title('✦ PortaCode / NeoLapis')
-        expect(page.locator('.brand-name')).to_have_text('✦ PortaCode / NeoLapis')
+        expect(page).to_have_title('✦ Lapis DoIt / NeoLapis')
+        expect(page.locator('.brand-name')).to_have_text('✦ Lapis DoIt / NeoLapis')
         expect(page.locator('.neo-workspace-bar')).to_contain_text('workspace / default')
         expect(page.locator('.neo-shortcuts')).to_be_visible()
         expect(page.locator('.brand-mark')).to_be_hidden()
@@ -93,12 +93,12 @@ def main():
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
             assert page.locator('#welcome-banner').evaluate('el => el.scrollWidth <= el.clientWidth + 1')
         page.reload()
-        expect(page).to_have_title('✦ PortaCode / NeoLapis')
+        expect(page).to_have_title('✦ Lapis DoIt / NeoLapis')
         manager()
         skin.uncheck()
         page.get_by_role('switch', name='claudecode-like-ui', exact=True).check()
         page.locator('#porta-close').click()
-        expect(page).to_have_title('PortaCode')
+        expect(page).to_have_title('Lapis DoIt')
         expect(page.locator('.brand-mark img')).to_be_visible()
         expect(page.locator('.neo-workspace-bar')).to_have_count(0)
         page.route(base + '/neo/config.json', lambda route: respond(route, {
@@ -106,7 +106,7 @@ def main():
         }))
         before = len(requests)
         send('/config load ' + base + '/neo/')
-        expect(page).to_have_title('✦ PortaCode / NeoLapis')
+        expect(page).to_have_title('✦ Lapis DoIt / NeoLapis')
         page.wait_for_function("document.querySelector('.neo-workspace-bar') !== null")
         assert not any('/claudecode-like-ui/' in url for url in requests[before:])
         manager()
@@ -487,7 +487,7 @@ def main():
         expect(strict.locator('.tool-output').last).to_contain_text('run_js 执行器启动超时', timeout=8000)
         strict.close()
         xterm_urls = ('https://esm.sh/@xterm/**', 'https://cdn.jsdelivr.net/npm/@xterm/**')
-        use_xterm = bool(os.environ.get('PORTACODE_TEST_XTERM'))
+        use_xterm = bool(os.environ.get('LAPIS_DOIT_TEST_XTERM', os.environ.get('PORTACODE_TEST_XTERM')))
         if not use_xterm:
             for url in xterm_urls:
                 page.route(url, lambda route: route.abort())
@@ -689,7 +689,7 @@ def main():
         send('/plugin unload environment-files')
         expect(page.locator('#btn-send')).to_be_enabled()
         expect(page.get_by_role('button', name='文件')).to_have_count(0)
-        if os.environ.get('PORTACODE_TEST_ALPINE'):
+        if os.environ.get('LAPIS_DOIT_TEST_ALPINE', os.environ.get('PORTACODE_TEST_ALPINE')):
             page.on('requestfailed', lambda req: print('Alpine request failed:', req.url, req.failure, flush=True))
             send('!await fs.writeFile("nested/source.txt", "updated text"); console.log("ready for Alpine")')
             expect(page.locator('.tool-output').last).to_contain_text('ready for Alpine')
@@ -765,8 +765,8 @@ def run_upgrade_checks(browser, base, root, respond):
     import struct
     import zlib
     screenshot_dir = Path(os.environ.get(
-        'PORTACODE_SCREENSHOT_DIR',
-        '/data/data/com.termux/files/home/.gemini/antigravity-cli/brain/bd97b36c-092d-41a6-bb1a-3b480cb0c296',
+        'LAPIS_DOIT_SCREENSHOT_DIR',
+        os.environ.get('PORTACODE_SCREENSHOT_DIR', '/data/data/com.termux/files/home/.gemini/antigravity-cli/brain/bd97b36c-092d-41a6-bb1a-3b480cb0c296'),
     ))
     screenshot_dir.mkdir(parents=True, exist_ok=True)
 
@@ -823,7 +823,7 @@ def run_upgrade_checks(browser, base, root, respond):
 
     page.goto(base)
     expect(page.locator('#sandbox-badge')).to_contain_text('JavaScript')
-    expect(page).to_have_title('✦ PortaCode / NeoLapis')
+    expect(page).to_have_title('✦ Lapis DoIt / NeoLapis')
 
     # --- 1) /models modality auto-detection + Settings override + unsupported modality guard ---
     captured_openai = []

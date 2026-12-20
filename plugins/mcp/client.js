@@ -82,7 +82,7 @@ export class NativeMCPClient {
     await this._rpc('initialize', {
       protocolVersion: '2025-03-26',
       capabilities: {},
-      clientInfo: { name: 'PortaCode', version: '0.1.0' },
+      clientInfo: { name: 'Lapis DoIt', version: '0.1.0' },
     });
     const list = await this._rpc('tools/list', {});
     this.tools = Array.isArray(list?.tools) ? list.tools : [];
