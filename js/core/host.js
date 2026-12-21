@@ -59,7 +59,7 @@ export class PluginHost {
     for (const source of state.extras || []) await visit(source, this.catalogUrl);
 
     const root = document.createElement('div');
-    root.className = 'porta-layout';
+    root.className = 'lapis-doit-layout';
     const controller = new AbortController();
     const cleanups = [];
     const styles = [];

@@ -6,53 +6,53 @@
   <title>Lapis DoIt</title>
   <link rel="stylesheet" href="./manager.css">
   <style>
-    :where(#porta-view[data-starting]) { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; color: #243d72; background: #fbf9f4; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
-    :where(#porta-view[data-starting] > .porta-startup) { display: grid; justify-items: center; gap: 12px; padding: 32px 24px; text-align: center; }
-    :where(.porta-startup-brand) { margin: 0; font-size: clamp(24px, 5vw, 36px); font-weight: 750; letter-spacing: -.045em; }
-    :where(.porta-startup-status) { max-width: min(560px, calc(100vw - 48px)); margin: 0; color: #647596; font-size: .88rem; overflow-wrap: anywhere; }
-    :where(#porta-view[data-error]) { color: #8b2c40; }
-    :where(#porta-view[data-error] .porta-startup-status) { color: #9c3772; }
-    :where(body > #porta-manager) { position:fixed; bottom:.75rem; left:.75rem; z-index:9999; }
-    @media (max-width: 700px) { :where(body > #porta-manager) { left:auto; right:.75rem; bottom:auto; top:.75rem; } }
+    :where(#lapis-doit-view[data-starting]) { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; color: #243d72; background: #fbf9f4; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+    :where(#lapis-doit-view[data-starting] > .lapis-doit-startup) { display: grid; justify-items: center; gap: 12px; padding: 32px 24px; text-align: center; }
+    :where(.lapis-doit-startup-brand) { margin: 0; font-size: clamp(24px, 5vw, 36px); font-weight: 750; letter-spacing: -.045em; }
+    :where(.lapis-doit-startup-status) { max-width: min(560px, calc(100vw - 48px)); margin: 0; color: #647596; font-size: .88rem; overflow-wrap: anywhere; }
+    :where(#lapis-doit-view[data-error]) { color: #8b2c40; }
+    :where(#lapis-doit-view[data-error] .lapis-doit-startup-status) { color: #9c3772; }
+    :where(body > #lapis-doit-manager) { position:fixed; bottom:.75rem; left:.75rem; z-index:9999; }
+    @media (max-width: 700px) { :where(body > #lapis-doit-manager) { left:auto; right:.75rem; bottom:auto; top:.75rem; } }
   </style>
 </head>
 <body>
-  <div id="porta-view" data-starting role="status" aria-live="polite">
-    <div class="porta-startup">
-      <h1 class="porta-startup-brand">Lapis DoIt</h1>
-      <p class="porta-startup-status">正在加载…</p>
+  <div id="lapis-doit-view" data-starting role="status" aria-live="polite">
+    <div class="lapis-doit-startup">
+      <h1 class="lapis-doit-startup-brand">Lapis DoIt</h1>
+      <p class="lapis-doit-startup-status">正在加载…</p>
     </div>
   </div>
-  <button type="button" id="porta-manager">配置与插件</button>
-  <dialog id="porta-dialog" aria-labelledby="porta-title">
-    <header class="porta-panel-header">
-      <div><h2 id="porta-title">配置与插件</h2><p id="porta-summary">正在读取配置…</p></div>
-      <button type="button" id="porta-close" class="porta-panel-close" aria-label="关闭">✕</button>
+  <button type="button" id="lapis-doit-manager">配置与插件</button>
+  <dialog id="lapis-doit-dialog" aria-labelledby="lapis-doit-title">
+    <header class="lapis-doit-panel-header">
+      <div><h2 id="lapis-doit-title">配置与插件</h2><p id="lapis-doit-summary">正在读取配置…</p></div>
+      <button type="button" id="lapis-doit-close" class="lapis-doit-panel-close" aria-label="关闭">✕</button>
     </header>
-    <div class="porta-panel-body">
-      <section aria-labelledby="porta-config-heading">
-        <h3 id="porta-config-heading">配置</h3>
-        <form id="porta-config" class="porta-panel-form"><label>配置来源 <input name="source" list="porta-configs" placeholder="配置 ID、URL 或 team:group/repo@main" required></label><button>加载配置</button><datalist id="porta-configs"></datalist></form>
+    <div class="lapis-doit-panel-body">
+      <section aria-labelledby="lapis-doit-config-heading">
+        <h3 id="lapis-doit-config-heading">配置</h3>
+        <form id="lapis-doit-config" class="lapis-doit-panel-form"><label>配置来源 <input name="source" list="lapis-doit-configs" placeholder="配置 ID、URL 或 team:group/repo@main" required></label><button>加载配置</button><datalist id="lapis-doit-configs"></datalist></form>
       </section>
-      <section aria-labelledby="porta-plugins-heading">
-        <h3 id="porta-plugins-heading">插件</h3>
-        <label class="porta-runtime-field">执行环境 <select id="porta-runtime" aria-label="执行环境"></select></label>
-        <ul id="porta-plugin-list" class="porta-plugin-list" aria-label="插件列表"></ul>
-        <form id="porta-plugin" class="porta-panel-form"><label>添加插件 <input name="source" list="porta-plugins" placeholder="插件 ID、URL 或 team:group/repo@main" required></label><button>加载插件</button><datalist id="porta-plugins"></datalist></form>
+      <section aria-labelledby="lapis-doit-plugins-heading">
+        <h3 id="lapis-doit-plugins-heading">插件</h3>
+        <label class="lapis-doit-runtime-field">执行环境 <select id="lapis-doit-runtime" aria-label="执行环境"></select></label>
+        <ul id="lapis-doit-plugin-list" class="lapis-doit-plugin-list" aria-label="插件列表"></ul>
+        <form id="lapis-doit-plugin" class="lapis-doit-panel-form"><label>添加插件 <input name="source" list="lapis-doit-plugins" placeholder="插件 ID、URL 或 team:group/repo@main" required></label><button>加载插件</button><datalist id="lapis-doit-plugins"></datalist></form>
       </section>
-      <details class="porta-panel-advanced">
+      <details class="lapis-doit-panel-advanced">
         <summary>高级设置</summary>
-        <form id="porta-mirror" class="porta-panel-form"><label>GitHub 文件镜像 <input name="mirror" placeholder="https://mirror.example/{url}"></label><button>保存镜像</button></form>
-        <form id="porta-git" class="porta-panel-form">
-          <label>Git 源别名 <input name="alias" list="porta-git-aliases" placeholder="team" required></label>
+        <form id="lapis-doit-mirror" class="lapis-doit-panel-form"><label>GitHub 文件镜像 <input name="mirror" placeholder="https://mirror.example/{url}"></label><button>保存镜像</button></form>
+        <form id="lapis-doit-git" class="lapis-doit-panel-form">
+          <label>Git 源别名 <input name="alias" list="lapis-doit-git-aliases" placeholder="team" required></label>
           <label>Raw 文件地址模板 <input name="template" placeholder="https://git.example/{repo}/-/raw/{ref}/{file}" required></label>
-          <button>保存 Git 源</button><button type="button" id="porta-git-remove">删除 Git 源</button>
-          <datalist id="porta-git-aliases"></datalist>
+          <button>保存 Git 源</button><button type="button" id="lapis-doit-git-remove">删除 Git 源</button>
+          <datalist id="lapis-doit-git-aliases"></datalist>
         </form>
-        <button type="button" id="porta-default">恢复默认配置</button>
+        <button type="button" id="lapis-doit-default">恢复默认配置</button>
       </details>
     </div>
-    <footer class="porta-panel-footer"><p id="porta-result" role="status"></p><button type="button" id="porta-discard" hidden>放弃修改</button><button type="button" id="porta-apply">完成</button></footer>
+    <footer class="lapis-doit-panel-footer"><p id="lapis-doit-result" role="status"></p><button type="button" id="lapis-doit-discard" hidden>放弃修改</button><button type="button" id="lapis-doit-apply">完成</button></footer>
   </dialog>
   <script type="module" src="./js/main.js"></script>
 </body>

@@ -4,15 +4,17 @@
 
 ## 命名说明
 
-项目最初命名为 PortaAgent，后更名为 Lapis DoIt。为避免破坏已有本地数据、样式和测试，代码与文档中仍保留部分历史 `porta` / `portacode` 命名：UI 元素 ID 与样式类（如 `#porta-manager`、`#porta-dialog`、`.porta-*`）、本地存储键（`portacode_*`）、兼容环境变量（`PORTACODE_*`）、配置字段 `portaboxUrl`、`js-sandbox` 的 `porta-run` 消息与 `portacode-workspace/` sourceURL，以及测试中的旧命名。这些只是内部标识或兼容项，不代表当前项目名，暂未做统一重命名。PortaBox 插件已从项目中移除，仓库不再包含该插件及其预设；`portabox` / `portaboxUrl` 仅作为旧配置残留。
+项目最初命名为 PortaAgent，后更名为 Lapis DoIt。UI 元素 ID 与样式类已统一为 `#lapis-doit-*`（如 `#lapis-doit-manager`、`#lapis-doit-dialog`）和 `.lapis-doit-*`。为避免破坏已有本地数据，代码与文档中仍保留部分历史 `porta` / `portacode` 命名：本地存储键（`portacode_*`）、兼容环境变量（`PORTACODE_*`）、配置字段 `portaboxUrl`、`js-sandbox` 的 `porta-run` 消息与 `portacode-workspace/` sourceURL，以及测试中的兼容旧命名。这些只是内部标识或兼容项，不代表当前项目名。PortaBox 插件已从项目中移除，仓库不再包含该插件及其预设；`portabox` / `portaboxUrl` 仅作为旧配置残留。
 
 ## 启动
 
 ```sh
+sh start.sh
+# 或
 python -m http.server 8080
 ```
 
-打开 `http://localhost:8080`。用右上角「设置」选模型提供商、API 地址和模型名。模型及远程 MCP 服务要允许浏览器跨域调用。「配置与插件」和下列斜杠命令使用同一套加载器：
+打开 `http://localhost:8080`。也可直接部署到 GitHub Pages 等静态托管平台。用右上角「设置」选模型提供商、API 地址和模型名。模型及远程 MCP 服务要允许浏览器跨域调用。「配置与插件」和下列斜杠命令使用同一套加载器：
 
 **界面**：`base-ui` 强制加载。默认配置使用 `neolapis-ui`。要切换主题，在「配置与插件」开启 `claudecode-like-ui` 并关闭 `neolapis-ui`。两者同时启用时优先显示 NeoLapis，都关闭时使用基础界面。
 
@@ -32,7 +34,7 @@ python -m http.server 8080
 
 - **默认 JavaScript 环境**：每次执行创建独立 Worker，支持顶层 `await`、`console.log`、`fs.readFile/writeFile/listFiles/deleteFile`、`require()` 和 `env`；可用 `await require('./helper.js')` 引用 `/workspace` 中的 CommonJS 模块。支持 `/workspace` 内的文本文件；可中断，单次执行限时 10 秒。`fetch(url)` 返回 `{ ok, status, text, truncated }`。单个文本文件写入上限默认 2 MiB，可在「设置 → 工作区」修改，也可在配置的 `workspace.env.maxTextFileBytes` 中设置（字节数）。
 - **网络读取**：模型可以直接调用 `web_fetch` 读取 HTTP(S) 文本，无需写 JS；是否确认由工具权限模式决定。`web_fetch` 和沙盒 `fetch(url)` 共用工作区网络设置，都是不带凭据、不跟随重定向的 GET，遵守浏览器 CORS。白名单默认关闭；可在「设置 → 工作区网络」勾选并保存，或预设 `workspace.network.enabled: true`。启用后仅允许列出的来源，列表为空时全部禁止。
-- **Alpine（外部可选）**：PortaBox 插件已从本项目移除，仓库不再包含 `local/portabox/` 预设，也不再内置 Alpine 运行时。若自行以外部插件加载需要跨源隔离的运行时，普通静态部署可配置 `COOP: same-origin` 与 `COEP: credentialless`（`server.py` 提供隔离头），并为 `plugins/js-sandbox/runner.html` 添加 `Cross-Origin-Resource-Policy: cross-origin`，以便隔离页面继续使用 JS 环境。默认 JS 环境不需要隔离。Alpine 的命令同步与终端行为取决于所加载的外部插件。
+- **Alpine（外部可选）**：PortaBox 插件已从本项目移除，仓库不再包含 `local/portabox/` 预设，也不再内置 Alpine 运行时。若自行以外部插件加载需要跨源隔离的运行时，普通静态部署可配置 `COOP: same-origin` 与 `COEP: credentialless`，并为 `plugins/js-sandbox/runner.html` 添加 `Cross-Origin-Resource-Policy: cross-origin`，以便隔离页面继续使用 JS 环境。默认 JS 环境不需要隔离。Alpine 的命令同步与终端行为取决于所加载的外部插件。
 - **共享工作区**：JS 与外部 Alpine 运行时使用同一份持久化文本文件。外部运行时若遵循共享接口，每条命令使用独立的 Wasm 实例，启动后复制当前文件到 `/workspace`，返回结果前同步其中新增、修改和删除的普通文件。命令之间只通过持久化工作区保留文件，沙盒内的其他状态不会保留。
 - **沙盒终端（可选）**：启用 `terminal` 后，点击顶栏「终端」或输入 `/terminal` 打开，默认铺满聊天区域。在终端标题栏或「设置 → 沙盒终端」切换至小窗，拖动标题栏调整位置。模式会自动保存。直接在提示符（如外部 Alpine 运行时的 `$` 或 JS 的 `›`）后输入，无需 `!`。首次打开时加载 xterm.js，CDN 不可用时使用纯文本终端。Enter 执行、Shift+Enter 换行、↑/↓ 浏览历史、Ctrl+L 清屏，运行中可点「停止」或按 Ctrl+C。输出和历史留在当前终端实例，不进入聊天或模型上下文；这是逐条执行的终端面板，不提供交互式 TTY。
 - **环境文件管理器**：默认启用 `environment-files`，顶栏「文件」按钮切换工作区管理视图。路径栏、面包屑和 `..` 可导航目录；文件可预览、编辑、保存、下载，条目菜单可压缩、重命名、移动、复制、删除。文本和常见图片有内置预览，未知后缀点击后下载。删除会确认，写入已有文件也会确认覆盖。
@@ -50,7 +52,7 @@ python -m http.server 8080
 - **Markdown、消息操作与智能防抢滚**：助手消息支持带语言标签和复制按钮的代码块、H1–H4 标题、列表、引用块、分隔线、GFM 表格、斜体与删除线渲染；消息头提供「复制」按钮，最新一轮及失败提示后提供「重试」按钮（不重复插入用户消息）。流式输出仅在滚动条接近底部时自动跟随，主动上翻查看历史或展开思考块时不会抢滚。
 - **向用户提问**：启用 `ask-user`（默认配置已启用）后，模型可调用 `ask_user` 工具在工具卡片内展示提问表单，支持自由输入、单选/多选（`options` + `multiple: true`），以及通过 `questions[]` 一次提出多道题；回答作为工具结果返回模型。
 
-如果 `run_js` 报执行器启动超时，检查 `plugins/js-sandbox/runner.html` 和 `runner.js` 是否随站点部署。自定义 CSP 需允许父页面嵌入同源执行器；执行器自身的策略允许 Blob Worker 和 JS 求值。若父页面使用 COEP，`runner.html` 也需要对应的 COEP（`server.py` 会自动加头）。
+如果 `run_js` 报执行器启动超时，检查 `plugins/js-sandbox/runner.html` 和 `runner.js` 是否随站点部署。自定义 CSP 需允许父页面嵌入同源执行器；执行器自身的策略允许 Blob Worker 和 JS 求值。若父页面使用 COEP，`runner.html` 也需要对应的 COEP 响应头。
 
 ### ZIP 工具
 
@@ -114,11 +116,11 @@ GitHub 文件镜像可在 GUI 填 `https://mirror.example/{url}`，其中 `{url}
 
 新配置准备失败时保留当前配置。`/plugin load` 和 `/plugin unload` 修改当前配置下的启用列表；切换配置时用新配置的插件列表。
 
-可在 `layout.styles` 或插件 CSS 中用 `#porta-manager` 定制「配置与插件」按钮。模板加入 `<span data-slot="manager" data-button-class="my-button"></span>` 可指定按钮位置和样式类；不指定位置时，按钮使用页面边缘的默认位置。
+可在 `layout.styles` 或插件 CSS 中用 `#lapis-doit-manager` 定制「配置与插件」按钮。模板加入 `<span data-slot="manager" data-button-class="my-button"></span>` 可指定按钮位置和样式类；不指定位置时，按钮使用页面边缘的默认位置。
 
 「配置与插件」面板列出内置和已添加的外部插件。开关、新增插件和执行环境选择先暂存，点击「应用并关闭」、关闭按钮或按 Esc 后统一生效。「放弃修改」会丢弃草稿；应用失败时保留当前环境和草稿。停用项仍可从列表重新开启。`/plugin load` 和 `/plugin unload` 会立即应用。
 
-新启用的运行时默认成为当前执行环境。两个运行时均已启用时，可以通过面板的「执行环境」下拉框切换，选择会在刷新后恢复。面板可通过 `#porta-dialog`、`.porta-plugin-row`、`.porta-plugin-switch` 或 `--manager-bg`、`--manager-text`、`--manager-accent` 等 CSS 变量覆盖样式。镜像与恢复默认配置位于「高级设置」。
+新启用的运行时默认成为当前执行环境。两个运行时均已启用时，可以通过面板的「执行环境」下拉框切换，选择会在刷新后恢复。面板可通过 `#lapis-doit-dialog`、`.lapis-doit-plugin-row`、`.lapis-doit-plugin-switch` 或 `--manager-bg`、`--manager-text`、`--manager-accent` 等 CSS 变量覆盖样式。镜像与恢复默认配置位于「高级设置」。
 
 ## 写插件
 

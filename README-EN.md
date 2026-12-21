@@ -4,17 +4,19 @@ A browser-native coding agent built with HTML, CSS, and ES modules. It requires 
 
 ## Naming note
 
-The project was originally named PortaAgent and later renamed Lapis DoIt. To avoid breaking existing local data, styles, and tests, some historical `porta` / `portacode` names remain in code and documentation: UI element IDs and style classes (such as `#porta-manager`, `#porta-dialog`, and `.porta-*`), local storage keys (`portacode_*`), compatibility environment variables (`PORTACODE_*`), the `portaboxUrl` config field, the `js-sandbox` `porta-run` message and `portacode-workspace/` source URL, and legacy names in tests. These are only internal identifiers or compatibility items, and do not represent the current project name. A unified renaming has not been done yet.The PortaBox plugin has been removed from the project, and the repository no longer includes it or its preset; `portabox` / `portaboxUrl` remain only as legacy config residue.
+The project was originally named PortaAgent and later renamed Lapis DoIt. UI element IDs and style classes now consistently use `#lapis-doit-*` (such as `#lapis-doit-manager` and `#lapis-doit-dialog`) and `.lapis-doit-*`. To avoid breaking existing local data, some historical `porta` / `portacode` names remain in code and documentation: local storage keys (`portacode_*`), compatibility environment variables (`PORTACODE_*`), the `portaboxUrl` config field, the `js-sandbox` `porta-run` message and `portacode-workspace/` source URL, and legacy compatibility names in tests. These are only internal identifiers or compatibility items and do not represent the current project name.The PortaBox plugin has been removed from the project, and the repository no longer includes it or its preset; `portabox` / `portaboxUrl` remain only as legacy config residue.
 
 ## Getting started
 
-Run a static server from the project root:
+Run the startup script or a static server from the project root:
 
 ```sh
+sh start.sh
+# or
 python -m http.server 8080
 ```
 
-Open <http://localhost:8080>. In **Settings**, choose a model provider, API URL, and model. The model endpoint and remote MCP services must allow browser CORS requests. The **Configuration & Plugins** panel and slash commands use the same loader.
+Open <http://localhost:8080>. You can also deploy directly to a static host such as GitHub Pages. In **Settings**, choose a model provider, API URL, and model. The model endpoint and remote MCP services must allow browser CORS requests. The **Configuration & Plugins** panel and slash commands use the same loader.
 
 The `base-ui` plugin is always loaded. The default configuration enables the `neolapis-ui` theme. To switch themes, enable `claudecode-like-ui` and disable `neolapis-ui` in **Configuration & Plugins**. When both themes are enabled, NeoLapis takes precedence. When neither is enabled, the base UI is used.
 
@@ -38,7 +40,7 @@ Useful commands:
 
 - **JavaScript runtime:** Each execution runs in a separate Worker. It supports top-level `await`, `console.log`, `fs.readFile/writeFile/listFiles/deleteFile`, `require()`, and `env`. Use `await require('./helper.js')` to load CommonJS modules from `/workspace`. Text files in `/workspace` are supported. Runs can be interrupted and have a 10-second time limit. `fetch(url)` returns `{ ok, status, text, truncated }`. The default per-file write limit is 2 MiB; change it in **Settings → Workspace** or with `workspace.env.maxTextFileBytes` in a config.
 - **Web access:** The model can use `web_fetch` to read HTTP(S) text without writing JavaScript. `web_fetch` and sandbox `fetch(url)` share workspace network settings. Both make credential-free GET requests, do not follow redirects, and obey browser CORS. The origin allowlist is disabled by default. Enable it in **Settings → Workspace Network** or set `workspace.network.enabled: true`; when enabled, only listed origins are allowed.
-- **Alpine runtime (external, optional):** The PortaBox plugin has been removed from this project; the repository no longer bundles the plugin or its `local/portabox/` preset, and no Alpine runtime is built in. If you load an external runtime that requires cross-origin isolation, a static host can set `COOP: same-origin` and `COEP: credentialless` (`server.py` supplies these headers) and send `Cross-Origin-Resource-Policy: cross-origin` for `plugins/js-sandbox/runner.html` so isolated pages can keep using the JavaScript runtime. The default JavaScript runtime does not require cross-origin isolation. Alpine command syncing and terminal behavior depend on the external plugin.
+- **Alpine runtime (external, optional):** The PortaBox plugin has been removed from this project; the repository no longer bundles the plugin or its `local/portabox/` preset, and no Alpine runtime is built in. If you load an external runtime that requires cross-origin isolation, a static host can set `COOP: same-origin` and `COEP: credentialless` and send `Cross-Origin-Resource-Policy: cross-origin` for `plugins/js-sandbox/runner.html` so isolated pages can keep using the JavaScript runtime. The default JavaScript runtime does not require cross-origin isolation. Alpine command syncing and terminal behavior depend on the external plugin.
 - **Shared workspace:** JavaScript and an external Alpine runtime share persistent text files. If the external runtime follows the shared interface, each command gets its own Wasm instance, copies current files into `/workspace`, and syncs newly created, modified, and deleted ordinary files back before returning. Other sandbox state does not persist between commands.
 - **Optional terminal:** Enable `terminal`, then click **Terminal** in the top bar or run `/terminal`. It fills the chat area by default; switch to a floating window from its title bar or **Settings → Sandbox Terminal**, then drag it by the title bar. The mode is saved automatically. Enter commands at the external Alpine `$` or JavaScript `›` prompt without `!`. xterm.js loads on first use; a plain-text terminal is used if its CDN is unavailable. Press Enter to run, Shift+Enter for a newline, Up/Down to browse history, and Ctrl+L to clear. Stop a running command with the **Stop** button or Ctrl+C. Output and history stay in the terminal instance and are not added to chat or model context. This is a command-by-command panel, not an interactive TTY.
 - **Workspace file manager:** The `environment-files` plugin is enabled by default. Click **Files** in the top bar to browse the workspace. Navigate with the path bar, breadcrumbs, or `..`. Files can be previewed, edited, saved, and downloaded; the item menu supports compress, rename, move, copy, and delete. Text and common image formats have built-in previews. Unknown formats are downloaded. Deletion and overwriting existing files require confirmation.
@@ -53,7 +55,7 @@ Useful commands:
 - **Markdown and chat controls:** Assistant messages render code blocks with language labels and copy buttons, H1–H4 headings, lists, quotes, rules, GFM tables, italics, and strikethrough. Message headers have a **Copy** button. The latest response and error notices provide **Retry** without duplicating the user message. Streaming follows the bottom of the page only when the scroll position is already near the bottom.
 - **Ask the user:** The enabled-by-default `ask-user` plugin gives the model an `ask_user` tool. It can show free-text, single-choice, and multiple-choice forms (`options` and `multiple: true`), and can ask several questions at once with `questions[]`. Answers are returned to the model as the tool result.
 
-The default project does not include the PortaBox plugin; if you load an external Alpine runtime, see that plugin's own documentation for options such as `moduleUrl` and CDN entry points. If `run_js` times out during startup, check that `plugins/js-sandbox/runner.html` and `runner.js` are deployed. A custom CSP must allow the parent page to embed the same-origin runner; the runner itself needs Blob Workers and JavaScript evaluation. When the parent page uses COEP, `runner.html` needs matching COEP headers; `server.py` adds them automatically.
+The default project does not include the PortaBox plugin; if you load an external Alpine runtime, see that plugin's own documentation for options such as `moduleUrl` and CDN entry points. If `run_js` times out during startup, check that `plugins/js-sandbox/runner.html` and `runner.js` are deployed. A custom CSP must allow the parent page to embed the same-origin runner; the runner itself needs Blob Workers and JavaScript evaluation. When the parent page uses COEP, `runner.html` needs matching COEP headers.
 
 ### ZIP tools
 
@@ -113,11 +115,11 @@ Local settings override config settings, which override app defaults. `providers
 
 If a new config fails to prepare, the current config stays active. `/plugin load` and `/plugin unload` update the enabled plugin list in the current config. Switching configs uses the plugin list from the new config.
 
-Use `#porta-manager` in `layout.styles` or plugin CSS to style the **Configuration & Plugins** button. Add `<span data-slot="manager" data-button-class="my-button"></span>` to a template to choose its location and CSS class. If no location is specified, the button appears at the page edge.
+Use `#lapis-doit-manager` in `layout.styles` or plugin CSS to style the **Configuration & Plugins** button. Add `<span data-slot="manager" data-button-class="my-button"></span>` to a template to choose its location and CSS class. If no location is specified, the button appears at the page edge.
 
 The panel lists built-in and added external plugins. Plugin toggles, additions, and runtime selection are staged until **Apply and Close**, closing the panel, or pressing Esc. **Discard Changes** drops the draft. If applying fails, the current runtime and draft remain available. Disabled plugins can be re-enabled from the list. `/plugin load` and `/plugin unload` apply immediately.
 
-Newly enabled runtimes become the current runtime by default. When two runtimes are enabled, choose between them with the panel's **Runtime** menu; the selection persists after reload. Style the panel with `#porta-dialog`, `.porta-plugin-row`, `.porta-plugin-switch`, or CSS variables such as `--manager-bg`, `--manager-text`, and `--manager-accent`. Mirror settings and restoring the default config are under **Advanced Settings**.
+Newly enabled runtimes become the current runtime by default. When two runtimes are enabled, choose between them with the panel's **Runtime** menu; the selection persists after reload. Style the panel with `#lapis-doit-dialog`, `.lapis-doit-plugin-row`, `.lapis-doit-plugin-switch`, or CSS variables such as `--manager-bg`, `--manager-text`, and `--manager-accent`. Mirror settings and restoring the default config are under **Advanced Settings**.
 
 ## Writing plugins
 

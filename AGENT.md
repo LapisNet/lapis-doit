@@ -4,7 +4,7 @@
 
 ## 本地运行
 
-在项目根目录运行 `python -m http.server 8080`，打开 `http://localhost:8080`。应用是浏览器原生 ES Modules，默认无需安装 npm 包或构建。`file://` 不能替代静态服务器。需要直接发送跨源隔离头时用 `python server.py`。
+在项目根目录运行 `sh start.sh` 或 `python -m http.server 8080`，打开 `http://localhost:8080`。应用是浏览器原生 ES Modules，默认无需安装 npm 包或构建。`file://` 不能替代静态服务器，支持静态托管的平台（如 GitHub Pages）也可直接部署。
 
 ## 从哪里改
 

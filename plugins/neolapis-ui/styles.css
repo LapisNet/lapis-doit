@@ -86,14 +86,14 @@
 .media-lightbox, .media-lightbox-body img, .msg-action-btn, .attach-btn, .model-modality-badges, .modality-badge, .modality-source,
 .modality-readout, .modality-model-list, .modality-model-row, .modality-row-tag,
 .settings-dialog, .slash-popup, .slash-item,
-fieldset, label input, label select, #porta-dialog, .porta-plugin-list, .porta-panel-form input,
-#porta-dialog button, .settings-dialog textarea { border-radius: 2px; }
+fieldset, label input, label select, #lapis-doit-dialog, .lapis-doit-plugin-list, .lapis-doit-panel-form input,
+#lapis-doit-dialog button, .settings-dialog textarea { border-radius: 2px; }
 .icon-btn { background: var(--bg-elevated); color: var(--blue); }
 .icon-btn:hover, .session-nav-row:hover, .session-nav-row:has([aria-current="true"]), .model-picker-options button[aria-pressed="true"] {
   background: var(--red-soft); color: var(--red); border-color: color-mix(in srgb, var(--red) 30%, transparent);
 }
-#btn-sessions, #porta-manager { color: var(--yellow); border-color: color-mix(in srgb, var(--neo-gold) 56%, transparent); }
-#btn-sessions:hover, #porta-manager:hover { background: var(--neo-gold-paper); }
+#btn-sessions, #lapis-doit-manager { color: var(--yellow); border-color: color-mix(in srgb, var(--neo-gold) 56%, transparent); }
+#btn-sessions:hover, #lapis-doit-manager:hover { background: var(--neo-gold-paper); }
 .btn-primary, .btn-send, .permission-btn.active, .effort-btn.active { background: var(--accent); color: var(--accent-ink); }
 .btn-primary:hover, .btn-send:hover { background: var(--accent-hover); }
 .transcript { padding-inline: clamp(14px, 3.8vw, 56px); }
@@ -144,14 +144,14 @@ fieldset, label input, label select, #porta-dialog, .porta-plugin-list, .porta-p
 .media-lightbox { border-color: var(--border-strong); background: var(--bg-elevated); box-shadow: var(--shadow-card); }
 .media-lightbox-bar { background: var(--bg-panel); }
 .msg-action-btn:hover:not(:disabled) { background: var(--red-soft); color: var(--red); border-color: color-mix(in srgb, var(--red) 35%, transparent); }
-.composer-toolbar, .dialog-header, .porta-panel-header { background: var(--bg-panel); }
+.composer-toolbar, .dialog-header, .lapis-doit-panel-header { background: var(--bg-panel); }
 .composer-toolbar { padding: 9px 12px; border-top: 1px solid var(--border); }
 .msg-body, .msg-line { font-family: var(--font-serif); }
 .tool-card { background: var(--bg-elevated); border: 1px solid var(--border); }
 .tool-header { background: var(--accent-soft); padding: 7px 12px; }
 .tool-output { padding: 9px 12px; }
 .status-strip { font-family: var(--font-mono); }
-.dialog-footer, .porta-panel-footer { border-top: 1px dashed var(--border-strong); }
+.dialog-footer, .lapis-doit-panel-footer { border-top: 1px dashed var(--border-strong); }
 :focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
 @media (max-width: 760px) {
   .topbar { padding: 9px 12px; }
