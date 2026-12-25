@@ -21,7 +21,18 @@
         <span class="badge badge-dim" id="storage-badge" title="持久化存储引擎">OPFS</span>
       </div>
       <div class="topbar-right">
-        <span data-slot="header"></span>
+        <div class="topbar-tools" data-toolbar>
+          <button type="button" class="icon-btn topbar-scroll" data-toolbar-left aria-label="向左切换" title="向左切换">
+            <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12.5 4.5 7 10l5.5 5.5"/></svg>
+          </button>
+          <div class="topbar-tools-window" data-toolbar-window>
+            <span data-slot="header"></span>
+            <span class="topbar-tools-tail" aria-hidden="true"></span>
+          </div>
+          <button type="button" class="icon-btn topbar-scroll" data-toolbar-right aria-label="向右切换" title="向右切换">
+            <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7.5 4.5 13 10l-5.5 5.5"/></svg>
+          </button>
+        </div>
         <span data-slot="manager" data-button-class="icon-btn"></span>
         <button class="icon-btn" id="btn-theme" title="切换主题 (跟随系统 / 亮色 / 暗色)">◐ 自动</button>
         <button class="icon-btn" id="btn-sync" title="同步工作区到 OPFS">⟳ 同步</button>
@@ -232,6 +243,18 @@
           <label>
             <span>每轮工具调用上限（0 表示不限）</span>
             <input type="number" id="cfg-max-tool-calls" min="0" max="9007199254740991" step="1" value="0" />
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>顶栏工具组</legend>
+          <label>
+            <span>中间最多同时显示的按钮数（超过下方阈值时）</span>
+            <input type="number" id="cfg-topbar-visible" min="1" max="20" step="1" value="1" />
+          </label>
+          <label>
+            <span>显示左右箭头的按钮数阈值（不超过该数量时全部显示且隐藏箭头）</span>
+            <input type="number" id="cfg-topbar-threshold" min="0" max="100" step="1" value="3" />
           </label>
         </fieldset>
 

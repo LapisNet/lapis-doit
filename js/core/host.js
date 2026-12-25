@@ -2,6 +2,7 @@ import { httpUrl, importPlugin, mirrorUrl, parseConfig, readAsset, sourceUrl } f
 import { fragment, insertTemplate } from './ui.js';
 import { DEFAULT_SETTINGS, readSettings, saveSettings, WorkspaceOPFS } from '../storage.js';
 import { createAgent } from './agent.js';
+import { serviceWorkerBridge } from './service-worker.js';
 
 export class PluginHost {
   constructor({ catalog, catalogUrl, mirror, gitSources, manager, shell, confirmPlugin }) {
@@ -302,6 +303,30 @@ export class PluginHost {
       runToolInterceptors: (ctx, terminal) => runInterceptorChain('tool', ctx, terminal),
     });
     shared.agent = agent;
+    const serviceWorkerRoutes = new Map();
+    const registerServiceWorkerRoute = (pluginId, name, spec) => {
+      if (typeof name !== 'string' || !name.trim()) throw new Error('无效的 Service Worker 路由名称');
+      if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw new Error(`Service Worker 路由 ${name} 需要 { prefix, fetch } 配置`);
+      const routeName = name.trim();
+      if (serviceWorkerRoutes.has(routeName)) throw new Error(`重复的 Service Worker 路由：${routeName}`);
+      const removeRoute = serviceWorkerBridge.add({
+        name: routeName,
+        pluginId,
+        prefix: spec.prefix,
+        fetch: spec.fetch,
+        priority: spec.priority,
+      });
+      let active = true;
+      const remove = () => {
+        if (!active) return;
+        active = false;
+        serviceWorkerRoutes.delete(routeName);
+        removeRoute();
+      };
+      serviceWorkerRoutes.set(routeName, remove);
+      cleanups.push(remove);
+      return remove;
+    };
     const defaultLayout = { template: null };
     const place = (html, base, spec) => {
       const content = fragment(html, base);
@@ -341,6 +366,12 @@ export class PluginHost {
           registerView: (name, mount) => register('views', name, mount),
           registerInterceptor: (name, handlerOrSpec, options) => registerInterceptor(manifest.id, name, handlerOrSpec, options),
           interceptors: listInterceptors,
+          registerServiceWorkerRoute: (name, spec) => registerServiceWorkerRoute(manifest.id, name, spec),
+          serviceWorker: {
+            get supported() { return serviceWorkerBridge.supported; },
+            ready: () => serviceWorkerBridge.ready(),
+            register: (name, spec) => registerServiceWorkerRoute(manifest.id, name, spec),
+          },
           fetch: createFetch(manifest.id),
           defaultLayout: (path, view) => {
             if (defaultLayout.template) return;

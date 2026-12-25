@@ -31,7 +31,7 @@ def main():
     with http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright() as pw:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         base = f'http://127.0.0.1:{server.server_port}'
-        channel = os.environ.get('LAPIS_DOIT_BROWSER_CHANNEL', os.environ.get('PORTACODE_BROWSER_CHANNEL', 'msedge'))
+        channel = os.environ.get('LAPIS_DOIT_BROWSER_CHANNEL', 'msedge')
         browser = pw.chromium.launch(channel=channel or None)
         page = browser.new_page()
         page.set_default_timeout(6000)
@@ -142,13 +142,6 @@ def main():
         }))
         page.route(base + '/mirror/**/index.js', lambda route: respond(route, '''export async function activate(api) {
             api.registerCommand('/demo', 'Demo command', () => 'hello from plugin');
-            api.registerCommand('/probe', 'Runtime probe', async () => {
-                const js = api.runtime('js-sandbox'), box = api.runtime('portabox');
-                await js.writeFile('shared/probe.txt', 'shared text');
-                const text = await box.readFile('shared/probe.txt');
-                await box.deleteFile('shared/probe.txt');
-                return [api.runtime() === box, ...Array.from(api.runtimes(), ([id]) => id), text].join(':');
-            });
             await api.addTemplate({selector:'#composer-form',position:'before',html:'<p id="demo-mount">Plugin mounted</p>'});
         }''', 'text/plain'))
         manager()
@@ -156,35 +149,6 @@ def main():
         expect(page.get_by_role('switch', name='local-files', exact=True)).not_to_be_checked()
         expect(page.locator('#lapis-doit-dialog')).to_have_css('border-radius', '2px')
         assert page.locator('#lapis-doit-dialog').evaluate("el => getComputedStyle(el).getPropertyValue('--manager-accent').trim()")
-        runtime_switch = page.get_by_role('switch', name='js-sandbox', exact=True)
-        portabox = page.get_by_role('switch', name='portabox', exact=True)
-        before = len(requests)
-        runtime_switch.uncheck()
-        portabox.check()
-        expect(page.locator('#lapis-doit-result')).to_contain_text('2 项修改')
-        expect(page.locator('#sandbox-badge')).to_contain_text('JavaScript')
-        assert not any('plugin.json' in url for url in requests[before:])
-        page.keyboard.press('Escape')
-        expect(page.locator('#sandbox-badge')).to_contain_text('Alpine Wasm')
-        assert requests[before:].count(base + '/configs/default.json') == 1
-        assert not any('/containers/' in url for url in requests[before:])
-        manager()
-        runtime_switch.check()
-        page.locator('#lapis-doit-apply').click()
-        expect(page.locator('#sandbox-badge')).to_contain_text('JavaScript')
-        manager()
-        page.locator('#lapis-doit-runtime').select_option('portabox')
-        page.locator('#lapis-doit-apply').click()
-        expect(page.locator('#sandbox-badge')).to_contain_text('Alpine Wasm')
-        page.reload()
-        expect(page.locator('#sandbox-badge')).to_contain_text('Alpine Wasm')
-        manager()
-        portabox.uncheck()
-        page.locator('#lapis-doit-close').click()
-        expect(page.locator('#sandbox-badge')).to_contain_text('JavaScript')
-        manager()
-        portabox.check()
-        portabox.uncheck()
         expect(page.locator('#lapis-doit-discard')).to_be_hidden()
         expect(page.get_by_role('switch', name='base-ui', exact=True)).to_be_disabled()
         load('config', base + '/bad/')
@@ -206,13 +170,6 @@ def main():
         assert not any(url.startswith('https://raw.githubusercontent.com') for url in requests)
         send('/demo')
         note('hello from plugin')
-        send('/plugin load portabox')
-        expect(page.locator('#sandbox-badge')).to_contain_text('Alpine Wasm')
-        send('/probe')
-        note('true:js-sandbox:portabox:shared text')
-        assert not any('/containers/' in url for url in requests)
-        send('/plugin unload portabox')
-        expect(page.locator('#sandbox-badge')).to_contain_text('JavaScript')
         manager()
         demo_switch = page.get_by_role('switch', name='demo-plugin', exact=True)
         expect(demo_switch).to_be_checked()
@@ -417,7 +374,7 @@ def main():
         page.locator('#lapis-doit-close').click()
 
         team_base = base.replace('127.0.0.1', 'localhost')
-        team_repo = team_base + '/groups/tools/portacode/-/raw/release%2Fv1/'
+        team_repo = team_base + '/groups/tools/lapis-doit/-/raw/release%2Fv1/'
         page.route(team_repo + 'config.json', lambda route: respond(route, {
             'apiVersion': 1, 'plugins': ['claudecode-like-ui', 'js-sandbox', './plugin.json'], 'runtime': 'js-sandbox',
         }))
@@ -440,14 +397,14 @@ def main():
         manager()
         expect(page.locator('#lapis-doit-git-aliases option')).to_have_text('team')
         before = len(requests)
-        load('plugin', 'team:groups/tools/portacode@release/v1')
+        load('plugin', 'team:groups/tools/lapis-doit@release/v1')
         expect(page.locator('#lapis-doit-result')).to_contain_text('1 项修改')
         assert team_repo + 'plugin.json' not in requests[before:]
         page.locator('#lapis-doit-apply').click()
         expect(page.locator('#lapis-doit-dialog')).to_be_hidden()
         send('/team')
         note('Hello from team Git')
-        send('/config load team:groups/tools/portacode@release/v1')
+        send('/config load team:groups/tools/lapis-doit@release/v1')
         expect(page.locator('#lapis-doit-summary')).to_contain_text(team_repo + 'config.json')
         page.reload()
         expect(page.locator('#lapis-doit-summary')).to_contain_text(team_repo + 'config.json')
@@ -459,7 +416,7 @@ def main():
         assert strict.evaluate('crossOriginIsolated')
         strict.evaluate('''async () => {
           const db = await new Promise((resolve, reject) => {
-            const request = indexedDB.open('portacode_db', 1);
+            const request = indexedDB.open('lapis-doit_db', 1);
             request.onupgradeneeded = () => request.result.createObjectStore('history');
             request.onsuccess = () => resolve(request.result);
             request.onerror = () => reject(request.error);
@@ -487,7 +444,7 @@ def main():
         expect(strict.locator('.tool-output').last).to_contain_text('run_js 执行器启动超时', timeout=8000)
         strict.close()
         xterm_urls = ('https://esm.sh/@xterm/**', 'https://cdn.jsdelivr.net/npm/@xterm/**')
-        use_xterm = bool(os.environ.get('LAPIS_DOIT_TEST_XTERM', os.environ.get('PORTACODE_TEST_XTERM')))
+        use_xterm = bool(os.environ.get('LAPIS_DOIT_TEST_XTERM'))
         if not use_xterm:
             for url in xterm_urls:
                 page.route(url, lambda route: route.abort())
@@ -689,68 +646,6 @@ def main():
         send('/plugin unload environment-files')
         expect(page.locator('#btn-send')).to_be_enabled()
         expect(page.get_by_role('button', name='文件')).to_have_count(0)
-        if os.environ.get('LAPIS_DOIT_TEST_ALPINE', os.environ.get('PORTACODE_TEST_ALPINE')):
-            page.on('requestfailed', lambda req: print('Alpine request failed:', req.url, req.failure, flush=True))
-            send('!await fs.writeFile("nested/source.txt", "updated text"); console.log("ready for Alpine")')
-            expect(page.locator('.tool-output').last).to_contain_text('ready for Alpine')
-            page.evaluate('''() => {
-                const key = 'portacode_settings_v1';
-                const settings = JSON.parse(localStorage.getItem(key) || '{}');
-                settings.portaboxUrl = 'https://cdn.jsdelivr.net/npm/portabox@0.1.7/+esm';
-                localStorage.setItem(key, JSON.stringify(settings));
-            }''')
-            alpine_start = len(requests)
-            send('/plugin load portabox')
-            expect(page.locator('#sandbox-badge')).to_contain_text('Alpine Wasm')
-            send('/coi')
-            page.wait_for_function('crossOriginIsolated')
-            expect(page.locator('#sandbox-badge')).to_contain_text('Alpine Wasm')
-            count = page.locator('.tool-output').count()
-            send('!uname -a')
-            output = page.locator('.tool-output').last
-            expect(page.locator('.tool-output')).to_have_count(count + 1)
-            expect(output).to_contain_text('[exit_code: 0]', timeout=45000)
-            assert 'https://esm.sh/portabox@0.1.7?bundle' in requests[alpine_start:]
-            assert not any(url.startswith('https://cdn.jsdelivr.net/') for url in requests[alpine_start:])
-            terminal_button.click()
-            expect(terminal).to_contain_text('Alpine Wasm')
-            if use_xterm:
-                expect(terminal_output).to_be_visible(timeout=10000)
-            expect(terminal_input).to_be_focused()
-            for command, expected in [('ls .', 'demo.txt'), ('ls /', 'usr'), ('echo Hello', 'Hello')]:
-                terminal_input.press('Control+l')
-                expect(terminal_output).not_to_contain_text('[exit_code: 0]')
-                type_terminal(command)
-                terminal_input.press('Enter')
-                expect(terminal_output).to_contain_text('[exit_code: 0]', timeout=22000)
-                lines = terminal_output.locator(':scope > div' if use_xterm else 'pre').all_text_contents()
-                assert any(expected in line.split() for line in lines if not line.lstrip().startswith('$')), (command, lines)
-                expect(terminal_output).not_to_contain_text('$ sh')
-                assert not any(line.strip() == f'$ {command.split()[0]}' for line in lines), (command, lines)
-            terminal_input.press('Control+l')
-            type_terminal('cat demo.txt')
-            terminal_input.press('Enter')
-            expect(terminal_output).to_contain_text('hello', timeout=22000)
-            expect(terminal_output).to_contain_text('[exit_code: 0]')
-            terminal.get_by_role('button', name='关闭').click()
-            send('/ls')
-            note('/workspace/demo.txt')
-            send('/sync')
-            note('已同步 2 个文件')
-            for command, expected in [('cat demo.txt', 'hello'), ('cp nested/source.txt demo.txt', '[exit_code: 0]'),
-                                      ('cat demo.txt', 'updated text'), ('cp demo.txt new.txt', '[exit_code: 0]'),
-                                      ('rm demo.txt', '[exit_code: 0]')]:
-                count = page.locator('.tool-output').count()
-                send('!' + command)
-                expect(page.locator('.tool-output')).to_have_count(count + 1)
-                expect(output).to_contain_text(expected, timeout=22000)
-            manager()
-            page.locator('#lapis-doit-runtime').select_option('js-sandbox')
-            page.locator('#lapis-doit-apply').click()
-            expect(page.locator('#sandbox-badge')).to_contain_text('JavaScript')
-            send('!console.log(await fs.listFiles()); console.log("back in JS:", await fs.readFile("new.txt"))')
-            expect(output).to_contain_text('back in JS: updated text', timeout=12000)
-            expect(output).not_to_contain_text('demo.txt')
         send('/plugin unload terminal')
         expect(terminal_button).to_have_count(0)
         assert not errors, errors
@@ -766,7 +661,7 @@ def run_upgrade_checks(browser, base, root, respond):
     import zlib
     screenshot_dir = Path(os.environ.get(
         'LAPIS_DOIT_SCREENSHOT_DIR',
-        os.environ.get('PORTACODE_SCREENSHOT_DIR', '/data/data/com.termux/files/home/.gemini/antigravity-cli/brain/bd97b36c-092d-41a6-bb1a-3b480cb0c296'),
+        '/data/data/com.termux/files/home/.gemini/antigravity-cli/brain/bd97b36c-092d-41a6-bb1a-3b480cb0c296',
     ))
     screenshot_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1329,7 +1224,7 @@ def run_upgrade_checks(browser, base, root, respond):
     page.locator('#settings-form button[type=submit]').click()
 
     send('/plugin load ' + interceptor_url)
-    expect(page.locator('#lapis-doit-summary')).to_contain_text('13 个插件已启用')
+    expect(page.locator('#lapis-doit-summary')).to_contain_text('14 个插件已启用')
     # Enable network allowlist allowing only `base`
     page.locator('#btn-settings').click()
     page.locator('[data-network-enabled]').check()
@@ -1369,7 +1264,7 @@ def run_upgrade_checks(browser, base, root, respond):
 
     # Unload plugin -> interceptors automatically cleaned up
     send('/plugin unload interceptor-test')
-    expect(page.locator('#lapis-doit-summary')).to_contain_text('12 个插件已启用')
+    expect(page.locator('#lapis-doit-summary')).to_contain_text('13 个插件已启用')
     send('/it-check')
     note('未知命令 /it-check')
     # Subsequent OpenAI call must NOT have X-Test-Intercepted header or MODEL_POST

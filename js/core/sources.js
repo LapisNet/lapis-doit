@@ -155,6 +155,6 @@ export function parseConfig(value) {
   if (value.providers != null && (!Array.isArray(value.providers) || value.providers.some((p) =>
     !p || typeof p.id !== 'string' || typeof p.provider !== 'string' || typeof p.baseUrl !== 'string' || !httpUrl(p.baseUrl)))) throw new Error('无效的 providers');
   const settings = Object.fromEntries(Object.entries(value.settings || {}).filter(([key]) =>
-    ['provider', 'baseUrl', 'model', 'theme', 'reasoningEffort', 'mcpUrl', 'portaboxUrl', 'maxToolCalls', 'permissionMode', 'contextWindow', 'maxTextFileBytes', 'modelModalities'].includes(key)));
+    ['provider', 'baseUrl', 'model', 'theme', 'reasoningEffort', 'mcpUrl', 'maxToolCalls', 'permissionMode', 'contextWindow', 'maxTextFileBytes', 'modelModalities'].includes(key)));
   return { ...value, settings, workspace, plugins };
 }

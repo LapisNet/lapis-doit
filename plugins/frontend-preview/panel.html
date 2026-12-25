@@ -1,0 +1,40 @@
+<dialog class="frontend-preview" aria-labelledby="frontend-preview-title">
+  <header class="frontend-preview-head">
+    <div class="frontend-preview-heading">
+      <h2 id="frontend-preview-title">页面预览</h2>
+      <p class="frontend-preview-status" data-fp-status role="status" aria-live="polite"></p>
+    </div>
+    <div class="frontend-preview-head-actions">
+      <select class="frontend-preview-size" data-fp-size aria-label="预览窗口尺寸" title="预览窗口尺寸">
+        <option value="default">默认 750×550</option>
+        <option value="phone">手机 390×844</option>
+        <option value="tablet">平板 768×1024</option>
+        <option value="laptop">笔记本 1024×768</option>
+        <option value="desktop">桌面 1280×800</option>
+      </select>
+      <button type="button" class="frontend-preview-button" data-fp-mode>小窗</button>
+      <button type="button" class="frontend-preview-button" data-fp-close>关闭</button>
+    </div>
+  </header>
+  <form class="frontend-preview-bar" data-fp-form>
+    <input class="frontend-preview-address" data-fp-address type="text" inputmode="url" autocomplete="off" spellcheck="false" aria-label="预览路径或 URL" placeholder="输入工作区路径、已绑定路由或 URL">
+    <button type="submit" class="frontend-preview-button frontend-preview-go" data-fp-go>打开</button>
+    <button type="button" class="frontend-preview-button" data-fp-reload>刷新</button>
+  </form>
+  <div class="frontend-preview-stage" data-fp-stage>
+    <div class="frontend-preview-empty" data-fp-empty>
+      <strong>还没有预览页面</strong>
+      <p>让助手用 <code>preview_bind</code> 绑定路由和目录，或在上方输入已绑定的路径、工作区文件路径或完整 URL。</p>
+      <p data-fp-bindings></p>
+    </div>
+    <div class="frontend-preview-error" data-fp-error role="alert" hidden>
+      <h1 class="frontend-preview-error-title">Error</h1>
+      <p class="frontend-preview-error-message">无法加载该站点，可能是由于浏览器安全策略，域名不存在，路径错误等</p>
+      <pre class="frontend-preview-error-reason" data-fp-error-reason hidden></pre>
+    </div>
+  </div>
+  <nav class="frontend-preview-tasks" data-fp-tasks aria-label="预览历史记录" hidden>
+    <div class="frontend-preview-task-list" data-fp-task-list></div>
+    <div class="frontend-preview-task-detail" data-fp-task-detail hidden></div>
+  </nav>
+</dialog>

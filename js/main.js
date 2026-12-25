@@ -1,9 +1,9 @@
 import { PluginHost } from './core/host.js';
 import { gitAlias, gitSourceSpec, gitTemplate, httpUrl, readAsset } from './core/sources.js';
 
-const STATE = 'portacode_host_v1';
-const MIRROR = 'portacode_github_mirror';
-const GIT_SOURCES = 'portacode_git_sources_v1';
+const STATE = 'lapis-doit_host_v1';
+const MIRROR = 'lapis-doit_github_mirror';
+const GIT_SOURCES = 'lapis-doit_git_sources_v1';
 const catalogUrl = new URL('../catalog.json', import.meta.url).href;
 const elements = new Map([...document.querySelectorAll('[id^="lapis-doit-"]')].map((el) => [el.getAttribute('id').slice('lapis-doit-'.length), el]));
 const byId = (id) => elements.get(id);

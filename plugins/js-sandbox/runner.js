@@ -84,7 +84,7 @@ self.onmessage = async ({data}) => {
     moduleRecords.set(found, record);
     const moduleRequire = (nextSpecifier) => loadModule(nextSpecifier, found);
     record.loading = (async () => {
-      const fn = new AsyncFunction('module', 'exports', 'require', 'fs', 'env', 'fetch', 'console', '"use strict";\n' + source + '\n//# sourceURL=portacode-workspace/' + found);
+      const fn = new AsyncFunction('module', 'exports', 'require', 'fs', 'env', 'fetch', 'console', '"use strict";\n' + source + '\n//# sourceURL=lapis-doit-workspace/' + found);
       await fn(record.module, record.module.exports, moduleRequire, fs, env, fetch, { log, info: log, warn: log, error: log });
       record.ready = true;
       return record.module.exports;
@@ -102,7 +102,7 @@ self.onmessage = async ({data}) => {
 send({ kind: 'ready' });`;
 
 function connect(event) {
-  if (event.source !== parent || event.origin !== location.origin || event.data !== 'porta-run' || !event.ports[0]) return;
+  if (event.source !== parent || event.origin !== location.origin || event.data !== 'lapis-doit-run' || !event.ports[0]) return;
   removeEventListener('message', connect);
   const port = event.ports[0];
   let url;

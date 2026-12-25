@@ -1,5 +1,5 @@
 import { loadSessions, saveSessions } from '../storage.js';
-import { messageSummaryText, messageText, normalizeContentPart, validMessage } from './messages.js';
+import { effectiveModelModalities, messageSummaryText, messageText, normalizeContentPart, validMessage } from './messages.js';
 
 const quiet = () => {};
 const nullView = { thinking: quiet, delta: quiet, finish: quiet, result: quiet };
@@ -51,6 +51,31 @@ function normalizeAssistantContent(reply) {
     return parts;
   }
   return typeof reply?.content === 'string' ? reply.content : '';
+}
+
+function normalizeToolOutput(value) {
+  if (typeof value === 'string') return value;
+  if (value && typeof value === 'object' && !Array.isArray(value) && Array.isArray(value.content)) {
+    const parts = value.content.map(normalizeContentPart).filter(Boolean);
+    if (parts.length) {
+      if (parts.every((part) => part.type === 'text')) return parts.map((part) => part.text).join('\n');
+      return parts;
+    }
+  }
+  return JSON.stringify(value) ?? '';
+}
+
+function limitToolMediaForModel(messages, inputModalities) {
+  return messages.map((message) => {
+    if (message.role !== 'tool' || !Array.isArray(message.content)) return message;
+    const parts = message.content.map(normalizeContentPart).filter(Boolean);
+    const unsupported = parts.filter((part) => part.type !== 'text' && !inputModalities.has(part.type));
+    if (!unsupported.length) return message;
+    const kept = parts.filter((part) => part.type === 'text' || inputModalities.has(part.type));
+    const note = `（工具返回的 ${unsupported.map((part) => part.type).join('、')} 内容未发送：当前模型未启用对应输入模态）`;
+    if (kept.some((part) => part.type !== 'text')) return { ...message, content: kept };
+    return { ...message, content: [messageText(kept), note].filter(Boolean).join('\n') };
+  });
 }
 
 export function createAgent(api) {
@@ -140,6 +165,7 @@ export function createAgent(api) {
     };
     const runModel = api.runModelInterceptors || ((ctx, fn) => fn());
     const runTool = api.runToolInterceptors || ((ctx, fn) => fn());
+    const inputModalities = new Set(effectiveModelModalities(settings, settings.provider, settings.model).input);
     let used = 0;
     let contextNotified = false;
     while (true) {
@@ -179,6 +205,7 @@ export function createAgent(api) {
           view.note?.('上下文接近上限，已自动压缩较早消息后继续。可使用 /compact 手动压缩。');
         }
       }
+      requestMessages = limitToolMediaForModel(requestMessages, inputModalities);
       let thinkingStart = 0;
       let thinkingEnd = 0;
       let thinkingLocked = false;
@@ -310,7 +337,7 @@ export function createAgent(api) {
             signal.throwIfAborted();
             return await tool.run(toolCtx.args, { signal, card: activeCard, view });
           });
-          result = typeof value === 'string' ? value : JSON.stringify(value) ?? '';
+          result = normalizeToolOutput(value);
         } catch (error) {
           status = 'error';
           result = `Error: ${error.message}`;

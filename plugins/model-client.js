@@ -369,17 +369,7 @@ async function streamOpenAI({
 
   const apiMessages = [
     { role: 'system', content: systemPrompt },
-    ...messages.map((m) => {
-      if (m.role === 'tool') {
-        const textContent = typeof m.content === 'string' ? m.content : messageText(m.content);
-        return { role: 'tool', tool_call_id: m.tool_call_id, content: textContent };
-      }
-      if (m.role === 'assistant' && m.tool_calls?.length) {
-        const encoded = m.content ? encodeOpenAIContent(m.content) : null;
-        return { role: 'assistant', content: encoded || null, tool_calls: m.tool_calls };
-      }
-      return { role: m.role, content: encodeOpenAIContent(m.content) };
-    }),
+    ...toOpenAIMessages(messages),
   ];
 
   const baseHeaders = { 'Content-Type': 'application/json' };
@@ -528,6 +518,45 @@ async function streamOpenAI({
   return { content: fullText, thinking: fullThinking, tool_calls: toolCalls, images, usage };
 }
 
+function toOpenAIMessages(messages) {
+  const out = [];
+  let toolMedia = [];
+  const flushToolMedia = () => {
+    if (!toolMedia.length) return;
+    out.push({
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Media returned by the preceding tool result(s):' },
+        ...toolMedia,
+      ],
+    });
+    toolMedia = [];
+  };
+  for (const m of messages) {
+    if (m.role === 'tool') {
+      const parts = messageParts(m.content);
+      const media = parts.filter((part) => part.type !== 'text');
+      if (media.length) toolMedia.push(...encodeOpenAIContent(media));
+      const textContent = typeof m.content === 'string' ? m.content : messageText(m.content);
+      out.push({
+        role: 'tool',
+        tool_call_id: m.tool_call_id,
+        content: textContent || (media.length ? 'The tool returned media; it is attached in the next user message.' : ''),
+      });
+      continue;
+    }
+    flushToolMedia();
+    if (m.role === 'assistant' && m.tool_calls?.length) {
+      const encoded = m.content ? encodeOpenAIContent(m.content) : null;
+      out.push({ role: 'assistant', content: encoded || null, tool_calls: m.tool_calls });
+    } else {
+      out.push({ role: m.role, content: encodeOpenAIContent(m.content) });
+    }
+  }
+  flushToolMedia();
+  return out;
+}
+
 /* ---------------- Anthropic Messages API ---------------- */
 
 function encodeAnthropicUserBlocks(content) {
@@ -614,10 +643,11 @@ function toAnthropicMessages(messages) {
       out.push({ role: 'assistant', content: blocks.length ? blocks : '' });
     } else if (m.role === 'tool') {
       const textContent = typeof m.content === 'string' ? m.content : messageText(m.content);
+      const hasMedia = messageParts(m.content).some((part) => part.type !== 'text');
       const block = {
         type: 'tool_result',
         tool_use_id: m.tool_call_id,
-        content: textContent,
+        content: hasMedia ? encodeAnthropicUserBlocks(m.content) : textContent,
       };
       pushUserBlocks([block]);
     }

@@ -37,7 +37,7 @@ export function activate(api) {
       bound.addEventListener('abort', abort, { once: true });
       timer = setTimeout(() => fail(new Error('run_js 执行器启动超时：请检查 runner.html、runner.js 是否部署，以及 CSP 或 COEP 是否拦截了执行器')), STARTUP_MS);
       // Only the runner receives the port; its sandboxed origin is opaque.
-      frame.addEventListener('load', () => frame.contentWindow.postMessage('porta-run', '*', [port2]), { once: true });
+      frame.addEventListener('load', () => frame.contentWindow.postMessage('lapis-doit-run', '*', [port2]), { once: true });
       port1.onmessage = async ({ data }) => {
         if (data?.kind === 'ready' && !running) {
           running = true;

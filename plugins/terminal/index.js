@@ -10,7 +10,6 @@ export async function activate(api) {
   await api.addTemplate({ slot: 'header', html: '<button type="button" class="icon-btn" data-terminal-open aria-expanded="false">❯_ 终端</button>' });
   await api.addTemplate({ slot: 'settings', html: `<fieldset><legend>沙盒终端</legend>
     <label class="checkbox-row"><input type="checkbox" data-terminal-floating>使用可拖动的小窗（立即生效）</label>
-    <label class="checkbox-row"><input type="checkbox" data-terminal-black>铺满时使用仿真黑色终端（默认跟随界面主题）</label>
   </fieldset>` });
   await api.addTemplate({ path: './panel.html' });
 
@@ -20,7 +19,6 @@ export async function activate(api) {
     const composer = root.querySelector('.composer-dock');
     const toggle = root.querySelector('[data-terminal-open]');
     const floating = root.querySelector('[data-terminal-floating]');
-    const black = root.querySelector('[data-terminal-black]');
     if (chat) chat.after(panel);
     const $ = (selector) => panel.querySelector(selector);
     const input = $('[data-terminal-input]');
@@ -151,9 +149,6 @@ export async function activate(api) {
     on(header, 'lostpointercapture', () => { drag = null; });
     on(window, 'resize', clamp);
     const updateTheme = () => {
-      const forceBlack = !!api.settings().terminalBlack;
-      if (black) black.checked = forceBlack;
-      panel.classList.toggle('follow-theme', docked() && !forceBlack);
       display?.updateTheme();
     };
     const themeObserver = new MutationObserver(updateTheme);
@@ -190,7 +185,6 @@ export async function activate(api) {
     api.on('settings', layout);
     api.on('tool:approval', layout);
     on(floating, 'change', () => api.updateSettings({ terminalFloating: floating.checked }));
-    on(black, 'change', () => api.updateSettings({ terminalBlack: black.checked }));
     on(mode, 'click', () => { api.updateSettings({ terminalFloating: docked() }); focus(); });
     layout();
     open = () => {

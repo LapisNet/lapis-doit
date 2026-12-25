@@ -155,12 +155,15 @@ function toGeminiContents(messages) {
       pushTurn('model', parts);
     } else if (m.role === 'tool') {
       const name = m.name || toolCallNames.get(m.tool_call_id) || 'tool';
-      pushTurn('user', [{
+      const parts = [{
         functionResponse: {
           name,
           response: toGeminiFunctionResponse(m.content),
         },
-      }]);
+      }];
+      const media = messageParts(m.content).filter((part) => part.type !== 'text');
+      if (media.length) parts.push(...toGeminiUserParts(media));
+      pushTurn('user', parts);
     }
   }
 

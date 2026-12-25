@@ -1,6 +1,6 @@
 {
   "apiVersion": 1,
-  "plugins": ["base-ui", "neolapis-ui", "js-sandbox", "workspace-tools", "web-fetch", "environment-files", "provider-openai", "provider-anthropic", "provider-gemini", "mcp", "context-manager", "ask-user"],
+  "plugins": ["base-ui", "neolapis-ui", "js-sandbox", "workspace-tools", "web-fetch", "environment-files", "provider-openai", "provider-anthropic", "provider-gemini", "mcp", "context-manager", "ask-user", "frontend-preview"],
   "runtime": "js-sandbox",
   "workspace": { "id": "default", "env": { "maxTextFileBytes": "2097152" }, "network": { "origins": [] } },
   "providers": [

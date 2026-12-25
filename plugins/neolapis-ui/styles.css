@@ -33,6 +33,7 @@
   --shadow-card: 4px 4px 0 var(--neo-shadow);
   --shadow-popup: 5px 5px 0 var(--neo-shadow);
   --manager-accent: var(--red);
+  --terminal-button-radius: 2px;
 }
 
 :root[data-skin="neolapis"][data-theme="dark"] {

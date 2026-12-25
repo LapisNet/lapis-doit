@@ -18,6 +18,7 @@
     "provider-gemini": "./plugins/provider-gemini/plugin.json",
     "mcp": "./plugins/mcp/plugin.json",
     "context-manager": "./plugins/context-manager/plugin.json",
-    "ask-user": "./plugins/ask-user/plugin.json"
+    "ask-user": "./plugins/ask-user/plugin.json",
+    "frontend-preview": "./plugins/frontend-preview/plugin.json"
   }
 }

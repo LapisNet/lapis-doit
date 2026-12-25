@@ -168,7 +168,7 @@ export function activate(api) {
 | `api.registerView(id, mount)` | 注册 `mount(context)`。`context` 是共享接口，不含插件私有的 `options`、`signal` 和注册方法；需要时从 `activate` 闭包获取 |
 | `api.manager.open()` | 打开宿主的配置与插件面板 |
 
-模板用 `html` 或 `path`，定位用 `slot` 或 `selector`。经典界面有 `header`、`composer` 和 `settings` 等插槽；`manager` 用于宿主管理按钮。位置支持 `prepend`、`append`（默认）、`before`、`after`。选择器相对当前布局根节点，找不到插件挂载目标时跳过插入。模板会过滤脚本和内联事件，交互在 JS 内绑定。CSS 作用于整个页面，建议用插件独有的类名限定范围。
+模板用 `html` 或 `path`，定位用 `slot` 或 `selector`。经典界面有 `header`、`composer` 和 `settings` 等插槽；`manager` 用于宿主管理按钮。位置支持 `prepend`、`append`（默认）、`before`、`after`。选择器相对当前布局根节点，找不到插件挂载目标时跳过插入。`header` 插槽中的按钮位于顶栏的可横向滚动工具组内：默认只同时显示一个按钮，按钮总数不超过 3 时去掉左右箭头并全部展开，超过 3 时才在两侧显示 `base-ui` 提供的纯图标箭头并逐项滚动。`topbarVisibleCount`（默认 1，1–20）和 `topbarArrowThreshold`（默认 3，0–100）可在基础设置的「顶栏工具组」中调整。模板会过滤脚本和内联事件，交互在 JS 内绑定。CSS 作用于整个页面，建议用插件独有的类名限定范围。
 
 ```js
 await api.addTemplate({ path: './panel.html', selector: '#composer-form', position: 'before' });
@@ -228,7 +228,7 @@ api.registerTool({
 });
 ```
 
-`schema.function.name` 是模型看到的名称。`run` 可返回字符串或可 JSON 序列化的值；失败时抛异常。写文件、执行代码、联网等有副作用的工具应设 `approval: true` 并向异步操作传递 `signal`；权限为「默认许可」时不弹审批框，「需要审批」时显示确认框。`run(args, { signal, card, view })` 的 `card` 是当前工具卡片（如可用），提供 `approve`、`prompt`、`output`；需要向用户提问时可优先调用 `card.prompt(options, signal)` 将表单嵌在工具卡片内（参考 `plugins/ask-user`），没有卡片时回退到 `api.service('base-ui/v1').prompt()`。`api.registerToolSource(name, () => tools)` 注册同步返回工具数组的动态来源，适用于 MCP。不要在每轮模型请求时重复注册工具。
+`schema.function.name` 是模型看到的名称。`run` 可返回字符串、可 JSON 序列化的值，或 `{ content: ContentPart[] }`（例如文本加 `{ type: 'image', mediaType, data, name? }` 图片）；失败时抛异常。含图片等非文本部件的工具结果会显示在工具卡片中，并作为多模态内容回传给支持对应输入模态的模型；当前模型未启用该模态时，仅本次模型请求会省略它并附上说明，会话中保存的原始结果不变。写文件、执行代码、联网等有副作用的工具应设 `approval: true` 并向异步操作传递 `signal`；权限为「默认许可」时不弹审批框，「需要审批」时显示确认框。`run(args, { signal, card, view })` 的 `card` 是当前工具卡片（如可用），提供 `approve`、`prompt`、`output`；需要向用户提问时可优先调用 `card.prompt(options, signal)` 将表单嵌在工具卡片内（参考 `plugins/ask-user`），没有卡片时回退到 `api.service('base-ui/v1').prompt()`。`api.registerToolSource(name, () => tools)` 注册同步返回工具数组的动态来源，适用于 MCP。不要在每轮模型请求时重复注册工具。
 
 ### 请求拦截器与 `api.fetch`
 
@@ -265,6 +265,57 @@ api.registerInterceptor('my-auth-header', {
   },
 });
 ```
+
+### Service Worker 路由
+
+宿主提供一个共享的 Service Worker（根目录的 `sw.js`），让插件可以接管应用同源 URL 下的请求，适合做工作区前端预览、虚拟资源等。插件只注册「URL 前缀 → 页面内处理函数」的路由；Service Worker 把匹配的请求通过 MessageChannel 转发给注册它的页面，由页面里的插件代码生成响应。
+
+- `api.serviceWorker.supported`：当前页面能否注册 Service Worker（通常需要 HTTPS 或 localhost）。
+- `const unregister = api.serviceWorker.register(name, { prefix, fetch, priority? })`：注册路由并返回注销函数。`name` 在当前插件宿主实例内不能重复；`prefix` 是相对应用根目录的 URL 前缀（如 `'__preview/'` 或 `'./__preview/'`，也可使用应用作用域内的绝对 URL），不能包含查询或哈希；`priority` 默认为 `0`，大的优先，同优先级按注册顺序。等价的顶层方法是 `api.registerServiceWorkerRoute(name, route)`。
+- 宿主在第一次注册路由时才安装 `/sw.js` 并接管当前页面。切换配置或停用插件时旧路由会自动注销，新插件实例需要重新注册；Service Worker 本身会留在浏览器中，但没有匹配路由的请求直接走网络。
+- `await api.serviceWorker.ready()`：等待 Service Worker 已接管当前页面，并且当前路由已经同步。第一次打开受路由控制的 iframe 或发起请求前请先 `await`；每次插件切换后的新注册也应再次等待。
+
+`fetch(request, context)` 在页面主线程执行，可以使用 `api.store`、`api.runtime()`、`api.signal` 等插件闭包。`request` 是根据原始请求重建的 `Request`（URL、方法、请求头和请求体均可用）。`context` 为 `{ route, destination, mode, redirect, referrer, integrity, clientId }`。处理函数在注册它的页面中执行，因此该页面关闭后它所注册的路由不再可用。
+
+处理函数返回 `Response`，或可直接交给 `new Response(body, init)` 的对象（如 `{ status, headers, body }`）；`Response.redirect(...)` 会按原状态码重定向。返回 `null` / `undefined` 表示跳过这条路由，继续尝试下一条匹配路由或网络。抛出异常会得到包含错误信息的 `500` 响应，处理超过 30 秒会得到 `504`。
+
+```js
+export function activate(api) {
+  api.serviceWorker.register('workspace-preview', {
+    prefix: '__preview/',
+    async fetch(request) {
+      const url = new URL(request.url);
+      const path = decodeURIComponent(url.pathname.split('/__preview/')[1] || 'index.html');
+      const body = await api.store.readFile(path);
+      const type = path.endsWith('.js') ? 'text/javascript' : path.endsWith('.css') ? 'text/css' : 'text/html';
+      return new Response(body, { headers: { 'content-type': type } });
+    },
+  });
+}
+```
+
+打开预览 iframe 前等待 `await api.serviceWorker.ready()`。路由只匹配当前应用作用域内的同源 URL；`prefix` 设为应用根（`'./'`）会接管应用自身资源，处理函数必须自行跳过或返回 `null`。响应仍属于应用同源；内置 `frontend-preview` 为了执行脚本和截图，会用同源 iframe 加载预览页面，所以预览代码可以访问主应用的本地存储。只应预览可信的工作区内容。
+
+### 内置前端预览插件（frontend-preview）
+
+默认配置已启用 `frontend-preview`。顶栏「预览」或 `/preview [目标]` 打开面板：标签页模式占据聊天区，浮动模式是可拖动的小窗（模式保存在本地设置 `previewFloating`）。小窗模式下「标签页」按钮旁有窗口尺寸下拉框：默认 750×550、手机 390×844、平板 768×1024、笔记本 1024×768、桌面 1280×800，选择保存在 `previewWindowSize`；超出屏幕可用范围时会自动限制到视口内，标签页模式隐藏该下拉框。地址栏接受工作区路径（如 `dist/index.html`）、已绑定路由（如 `/__preview/app/`）或 http(s) URL；直接输入工作区路径时会按绑定的目录映射到对应路由。路由文件以 `cache-control: no-store` 返回并自动补 `index.html`；无扩展名的路径会尝试 `path/index.html`、`path.html`，无扩展名的 HTML 导航未命中时回退到绑定目录的 `index.html`（SPA）；带扩展名且不存在的文件返回 404。HTML 响应会注入预览 bridge，用于执行脚本、截屏和同步 iframe 地址。
+
+预览面板带有一条 URL 历史任务栏：标签页模式下位于 iframe 区域底部，小窗模式下位于 URL 栏上方。每次导航的 URL 去重后按首次出现顺序追加（最多保留 50 条），当前 URL 用强调色高亮；条目文字固定约 `20ch` 宽（约 `https://example.com/` 的长度），超出部分向右渐隐，悬停可看完整标题和 URL。条目之间用 1px 竖线分隔，右侧的 `×` 移除该条目；移除当前条目时切到右侧相邻条目，没有右侧条目则切到左侧，全部移除后回到空状态。历史栏下方还有一行详情，显示当前条目的完整页面标题（能获取到 `document.title` 时）和完整 URL。历史记录保存标题，记录结构兼容早先的纯 URL 字符串数组。设置 → 前端预览中的「隐藏 URL 历史记录栏」对应 `api.settings().previewHistoryHidden`，开启后隐藏历史栏及详情行但保留记录。历史、最近目标和绑定按工作区一起保存在 `localStorage`，刷新后恢复。
+
+预览加载失败时可检测的错误会显示在 iframe 区域内的 Error 页：居中标题 `Error`，下方说明「无法加载该站点，可能是由于浏览器安全策略，域名不存在，路径错误等」，再下面以等宽字体显示能拿到的报错原因，例如路由返回的 `未找到预览文件…`、`HTTP 404`、请求超时或目标解析错误。绑定路由和同源目标在导航前会用 `HEAD` 预检状态；路由错误响应的 `x-lapis-preview-error` 头携带原因文本，跨域 URL 用 `no-cors` 请求检测网络层失败，加载超时也会显示 Error 页。之后重新导航或在任务栏点击其他条目会清除错误页；焦点在当前条目上会重试。
+
+模型工具：
+
+| 工具 | 说明 |
+| --- | --- |
+| `preview_bind(route, directory)` | 把一个应用内的 URL 前缀绑定到已存在的工作区目录并持久化（按工作区保存在 `localStorage`，键为 `lapis-doit_preview_v1:<workspaceId>`）；返回预览 URL 并设为最近目标。`route` 例如 `'/__preview/app/'`，`directory` 例如 `'/workspace/dist'` 或 `'dist'`。更长的前缀优先；不能绑定应用根或应用自带资源路径。 |
+| `preview_unbind(route)` | 注销绑定并同步 Service Worker 路由。 |
+| `preview_list()` | 列出当前绑定和最近目标。 |
+| `preview_open(target?)` | 打开面板并导航到工作区路径、绑定路由或 http(s) URL，等待页面载入；省略 `target` 时使用最近目标。 |
+| `preview_eval(code)` | 在当前 iframe 中执行异步函数体或表达式（支持顶层 `await` 和 `console.log` 捕获）；在页面内容里运行，可用 `return` 返回 JSON 可序列化结果。该工具需要工具审批。 |
+| `preview_screenshot(selector?, path?)` | 截取当前绑定 HTML 页面（或 CSS 选择器指定的元素）为 PNG，并把图片作为工具结果返回模型和工具卡片。可选 `path`（例如 `screenshots/home.png` 或 `/workspace/screenshots/home.png`）会把 PNG 字节写入工作区虚拟文件系统，自动创建父目录并覆盖同名文件；省略时只返回图片。外部 URL、非 HTML 文件、无效保存路径或尚未打开页面时会报错。 |
+
+`preview_eval` 和 `preview_screenshot` 只支持由 `preview_bind` 托管且注入了 bridge 的页面，并要求该页面已打开；`preview_screenshot` 没有 `target` 参数，已有当前页面时不会切换它。截屏在浏览器里用 html-to-image 克隆当前 DOM 经 SVG foreignObject 和 Canvas 生成 PNG，优先使用随插件提供的 `vendor/html-to-image.min.js`（html-to-image 1.11.13，MIT，许可证见同目录），加载失败时回退到 esm.sh/jsDelivr CDN。预览 iframe 与主应用同源，没有隔离应用存储；只应预览可信内容。
 
 ### 提供商、执行环境和会话
 

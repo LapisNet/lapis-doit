@@ -7,11 +7,11 @@
 
 import { messageText } from './core/messages.js';
 
-const SETTINGS_KEY = 'portacode_settings_v1';
-const FALLBACK_FS_KEY = 'portacode_fallback_fs_v1';
+const SETTINGS_KEY = 'lapis-doit_settings_v1';
+const FALLBACK_FS_KEY = 'lapis-doit_fallback_fs_v1';
 const DIRECTORY_PREFIX = '\0directory:';
 const TEXT_PREFIX = '\0text:';
-const DB_NAME = 'portacode_db';
+const DB_NAME = 'lapis-doit_db';
 const DB_VERSION = 1;
 const STORE_HISTORY = 'history';
 
@@ -94,10 +94,10 @@ function readLocalHistory(key) {
 
 export async function loadSessions(workspace) {
   const saved = await historyRecord(`sessions:${workspace}`).catch(() => null)
-    ?? readLocalHistory(`portacode_sessions:${workspace}`);
+    ?? readLocalHistory(`lapis-doit_sessions:${workspace}`);
   if (saved?.sessions?.length) return saved;
   const legacy = await historyRecord(workspace === 'default' ? 'current' : `workspace:${workspace}`).catch(() => null)
-    ?? readLocalHistory(workspace === 'default' ? 'portacode_history_fallback' : `portacode_history_fallback:${workspace}`);
+    ?? readLocalHistory(workspace === 'default' ? 'lapis-doit_history_fallback' : `lapis-doit_history_fallback:${workspace}`);
   const messages = Array.isArray(legacy) ? legacy : [];
   const firstUser = messages.find((message) => message.role === 'user');
   const title = firstUser ? messageText(firstUser.content).trim().slice(0, 32) : '';
@@ -106,7 +106,7 @@ export async function loadSessions(workspace) {
 
 export async function saveSessions(workspace, state) {
   try { await historyRecord(`sessions:${workspace}`, state); }
-  catch { localStorage.setItem(`portacode_sessions:${workspace}`, JSON.stringify(state)); }
+  catch { localStorage.setItem(`lapis-doit_sessions:${workspace}`, JSON.stringify(state)); }
 }
 
 /* ---------------- 3. OPFS (Workspace Files) ---------------- */

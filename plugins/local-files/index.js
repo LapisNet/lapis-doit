@@ -2,7 +2,7 @@ import { createSync, isExcluded, syncInitial } from './sync.js';
 
 async function savedDirectory(workspace, mode, action) {
   const db = await new Promise((resolve, reject) => {
-    const request = indexedDB.open('portacode_local_files', 1);
+    const request = indexedDB.open('lapis-doit_local_files', 1);
     request.onupgradeneeded = () => request.result.createObjectStore('directories');
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -113,7 +113,7 @@ export async function activate(api) {
       const url = URL.createObjectURL(new Blob([JSON.stringify(entries, null, 2)], { type: 'application/json' }));
       const link = document.createElement('a');
       link.href = url;
-      link.download = `portacode-${api.config.workspace.id}.json`;
+      link.download = `lapis-doit-${api.config.workspace.id}.json`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       return `已下载 ${entries.length} 个文件的 JSON 包`;

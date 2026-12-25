@@ -2,10 +2,6 @@
 
 纯前端 Coding Agent，使用原生 HTML、CSS 和 ES Modules，无需构建。核心负责启动、配置、插件生命周期、会话和 Agent 循环；界面、执行环境、模型协议和工具由插件注册。
 
-## 命名说明
-
-项目最初命名为 PortaAgent，后更名为 Lapis DoIt。UI 元素 ID 与样式类已统一为 `#lapis-doit-*`（如 `#lapis-doit-manager`、`#lapis-doit-dialog`）和 `.lapis-doit-*`。为避免破坏已有本地数据，代码与文档中仍保留部分历史 `porta` / `portacode` 命名：本地存储键（`portacode_*`）、兼容环境变量（`PORTACODE_*`）、配置字段 `portaboxUrl`、`js-sandbox` 的 `porta-run` 消息与 `portacode-workspace/` sourceURL，以及测试中的兼容旧命名。这些只是内部标识或兼容项，不代表当前项目名。PortaBox 插件已从项目中移除，仓库不再包含该插件及其预设；`portabox` / `portaboxUrl` 仅作为旧配置残留。
-
 ## 启动
 
 ```sh
@@ -17,6 +13,8 @@ python -m http.server 8080
 打开 `http://localhost:8080`。也可直接部署到 GitHub Pages 等静态托管平台。用右上角「设置」选模型提供商、API 地址和模型名。模型及远程 MCP 服务要允许浏览器跨域调用。「配置与插件」和下列斜杠命令使用同一套加载器：
 
 **界面**：`base-ui` 强制加载。默认配置使用 `neolapis-ui`。要切换主题，在「配置与插件」开启 `claudecode-like-ui` 并关闭 `neolapis-ui`。两者同时启用时优先显示 NeoLapis，都关闭时使用基础界面。
+
+顶栏的「文件 / 预览 / 终端」等插件按钮位于一个横向工具组中。默认中间只显示一个按钮；当按钮总数不超过 3 个时不显示箭头并全部展开，超过 3 个时才在两侧显示纯图标左右箭头，用于逐项切换。可在「设置 → 顶栏工具组」中自定义「中间最多同时显示的按钮数」（默认 1，范围 1–20）和「显示左右箭头的按钮数阈值」（默认 3，范围 0–100）；高于阈值后工具组会收缩并按设置数量横向滚动，不再挤占顶栏其他按钮。
 
 ```text
 /plugin list
@@ -34,14 +32,14 @@ python -m http.server 8080
 
 - **默认 JavaScript 环境**：每次执行创建独立 Worker，支持顶层 `await`、`console.log`、`fs.readFile/writeFile/listFiles/deleteFile`、`require()` 和 `env`；可用 `await require('./helper.js')` 引用 `/workspace` 中的 CommonJS 模块。支持 `/workspace` 内的文本文件；可中断，单次执行限时 10 秒。`fetch(url)` 返回 `{ ok, status, text, truncated }`。单个文本文件写入上限默认 2 MiB，可在「设置 → 工作区」修改，也可在配置的 `workspace.env.maxTextFileBytes` 中设置（字节数）。
 - **网络读取**：模型可以直接调用 `web_fetch` 读取 HTTP(S) 文本，无需写 JS；是否确认由工具权限模式决定。`web_fetch` 和沙盒 `fetch(url)` 共用工作区网络设置，都是不带凭据、不跟随重定向的 GET，遵守浏览器 CORS。白名单默认关闭；可在「设置 → 工作区网络」勾选并保存，或预设 `workspace.network.enabled: true`。启用后仅允许列出的来源，列表为空时全部禁止。
-- **Alpine（外部可选）**：PortaBox 插件已从本项目移除，仓库不再包含 `local/portabox/` 预设，也不再内置 Alpine 运行时。若自行以外部插件加载需要跨源隔离的运行时，普通静态部署可配置 `COOP: same-origin` 与 `COEP: credentialless`，并为 `plugins/js-sandbox/runner.html` 添加 `Cross-Origin-Resource-Policy: cross-origin`，以便隔离页面继续使用 JS 环境。默认 JS 环境不需要隔离。Alpine 的命令同步与终端行为取决于所加载的外部插件。
+- **Alpine（外部可选）**：本项目不内置 Alpine 运行时，仓库也不包含相关插件或预设。若自行以外部插件加载需要跨源隔离的运行时，普通静态部署可配置 `COOP: same-origin` 与 `COEP: credentialless`，并为 `plugins/js-sandbox/runner.html` 添加 `Cross-Origin-Resource-Policy: cross-origin`，以便隔离页面继续使用 JS 环境。默认 JS 环境不需要隔离。Alpine 的命令同步与终端行为取决于所加载的外部插件。
 - **共享工作区**：JS 与外部 Alpine 运行时使用同一份持久化文本文件。外部运行时若遵循共享接口，每条命令使用独立的 Wasm 实例，启动后复制当前文件到 `/workspace`，返回结果前同步其中新增、修改和删除的普通文件。命令之间只通过持久化工作区保留文件，沙盒内的其他状态不会保留。
-- **沙盒终端（可选）**：启用 `terminal` 后，点击顶栏「终端」或输入 `/terminal` 打开，默认铺满聊天区域。在终端标题栏或「设置 → 沙盒终端」切换至小窗，拖动标题栏调整位置。模式会自动保存。直接在提示符（如外部 Alpine 运行时的 `$` 或 JS 的 `›`）后输入，无需 `!`。首次打开时加载 xterm.js，CDN 不可用时使用纯文本终端。Enter 执行、Shift+Enter 换行、↑/↓ 浏览历史、Ctrl+L 清屏，运行中可点「停止」或按 Ctrl+C。输出和历史留在当前终端实例，不进入聊天或模型上下文；这是逐条执行的终端面板，不提供交互式 TTY。
+- **沙盒终端（可选）**：启用 `terminal` 后，点击顶栏「终端」或输入 `/terminal` 打开，默认铺满聊天区域。在终端标题栏或「设置 → 沙盒终端」切换至小窗，拖动标题栏调整位置。模式会自动保存。终端在铺满和小窗模式下都跟随当前界面主题及自定义 CSS（颜色通过 `--terminal-bg`、`--terminal-fg` 等变量控制），不再有单独的仿真黑色主题选项。直接在提示符（如外部 Alpine 运行时的 `$` 或 JS 的 `›`）后输入，无需 `!`。首次打开时加载 xterm.js，CDN 不可用时使用纯文本终端。Enter 执行、Shift+Enter 换行、↑/↓ 浏览历史、Ctrl+L 清屏，运行中可点「停止」或按 Ctrl+C。输出和历史留在当前终端实例，不进入聊天或模型上下文；这是逐条执行的终端面板，不提供交互式 TTY。
 - **环境文件管理器**：默认启用 `environment-files`，顶栏「文件」按钮切换工作区管理视图。路径栏、面包屑和 `..` 可导航目录；文件可预览、编辑、保存、下载，条目菜单可压缩、重命名、移动、复制、删除。文本和常见图片有内置预览，未知后缀点击后下载。删除会确认，写入已有文件也会确认覆盖。
 
-默认项目不包含 PortaBox 插件；如需使用外部 Alpine 运行时，`moduleUrl` 等插件选项与 CDN 入口请以该插件自身的说明为准。
+默认项目不包含 Alpine 运行时插件；如需使用外部运行时，`moduleUrl` 等插件选项与 CDN 入口请以该插件自身的说明为准。
 - **本机目录**：加载 `local-files` 后，可在设置中手动导入、导出（也可用 `/import`、`/export`）。支持目录读写和 OPFS 时，「选择同步目录」按工作区记住授权目录，约每 2.5 秒检查一次新增和修改的文件（≤ 2 MiB，跳过 `.git`、`node_modules`）。首次连接不把工作区独有文件写到本机；冲突和单侧删除需手动处理。忘记目录可停止同步。输入框显示工作区 ID、`/workspace` 和浏览器提供的本机目录名，标准浏览器不提供绝对路径。
-- **持久化**：工作区优先用 OPFS，聊天历史与工具卡片用 IndexedDB。`default` 工作区沿用旧版文件和聊天数据；不同工作区 ID 的文件和历史分开保存。
+- **持久化**：工作区优先用 OPFS，聊天历史与工具卡片用 IndexedDB。`default` 工作区沿用旧版工作区目录；不同工作区 ID 的文件和历史分开保存。
 - **会话**：用「＋ 新会话」或 `/new` 新建会话。点击侧栏会话右侧的 Fork 图标可复制完整历史并切换到新分支。「管理会话」或 `/sessions` 可切换、重命名、删除、导入和导出。单个 JSON 是原始 `messages` 数组，全部导出为 JSONL（每行一个数组）。可同时导入多个文件，导入会新建会话，保留当前会话。`/clear` 只清空当前会话。同一工作区的会话共享文件，各自有独立的模型上下文。
 - **工具调用上限**：在设置中可调整每条用户消息最多处理多少次工具调用（同一批内逐个计数，拒绝也计数）。默认 `0` 表示应用不限次数；也可在配置中设 `settings.maxToolCalls`。使用停止按钮可随时中止生成。
 - **工具权限**：输入框工具栏的模型选择旁可在「默认许可」和「需要审批」间切换，也可在设置中选择。默认许可直接执行工具；需要审批时，写入/追加/插入文件、创建/删除目录、编辑文件、`run_js`/`bash`、`web_fetch` 及 MCP 工具等在执行前显示确认框。可在配置中设 `settings.permissionMode: "allow" | "ask"`。
@@ -51,6 +49,7 @@ python -m http.server 8080
 - **Gemini 原生协议预设**：默认配置已启用 `provider-gemini` 插件，在「设置 → 提供商预设」中选择 Gemini（`https://generativelanguage.googleapis.com/v1beta`）即可直连原生多模态（图/音/视/PDF）与思考能力。
 - **Markdown、消息操作与智能防抢滚**：助手消息支持带语言标签和复制按钮的代码块、H1–H4 标题、列表、引用块、分隔线、GFM 表格、斜体与删除线渲染；消息头提供「复制」按钮，最新一轮及失败提示后提供「重试」按钮（不重复插入用户消息）。流式输出仅在滚动条接近底部时自动跟随，主动上翻查看历史或展开思考块时不会抢滚。
 - **向用户提问**：启用 `ask-user`（默认配置已启用）后，模型可调用 `ask_user` 工具在工具卡片内展示提问表单，支持自由输入、单选/多选（`options` + `multiple: true`），以及通过 `questions[]` 一次提出多道题；回答作为工具结果返回模型。
+- **前端预览**：默认启用 `frontend-preview`。顶栏「预览」或 `/preview [路径或 URL]` 打开页面预览，可在占据聊天区的标签页与可拖动的小窗之间切换。小窗模式下「标签页」按钮旁有常见窗口尺寸下拉框（默认 750×550、手机 390×844、平板 768×1024、笔记本 1024×768、桌面 1280×800，超出屏幕时自动限制在可用视口内）。地址栏接受工作区路径、已绑定路由或 http(s) URL，绑定路由依赖 Service Worker（HTTPS 或 localhost）；标签页模式的面板底部、小窗模式的 URL 栏上方有一条 URL 历史任务栏，条目定宽渐隐并用线条分隔，点击快速切换，右侧 × 可移除条目（当前条目被移除时自动切到相邻条目）；历史栏下方显示当前条目的完整标题和 URL，设置中可开启「隐藏 URL 历史记录栏」。模型可通过 `preview_bind` / `preview_unbind` 把 URL 前缀绑定到工作区目录、用 `preview_open` 打开页面，用 `preview_eval` 在 iframe 中执行脚本，用 `preview_screenshot` 截屏并把图片返回模型；截屏可传可选 `path`（如 `screenshots/home.png`）把 PNG 保存到工作区虚拟文件系统并自动创建父目录。加载失败时 iframe 区域会显示居中标题 `Error`、说明文字和能拿到的报错原因。预览页面与主应用同源，可访问应用本地存储，请只预览可信内容。
 
 如果 `run_js` 报执行器启动超时，检查 `plugins/js-sandbox/runner.html` 和 `runner.js` 是否随站点部署。自定义 CSP 需允许父页面嵌入同源执行器；执行器自身的策略允许 Blob Worker 和 JS 求值。若父页面使用 COEP，`runner.html` 也需要对应的 COEP 响应头。
 
@@ -149,8 +148,15 @@ export async function activate(api) {
 
 - 模板用 `html` 或 `path`，以 `selector` 或 `slot`（如 `header`、`composer`、`settings`）定位，可选 `append`、`prepend`、`before`、`after`。样式用 `await api.addStyle(path)` 加载。
 - 注册点包括 `registerCommand`、`registerTool` / `registerToolSource`、`registerPromptInjector`、`registerProvider`、`registerRuntime`、`registerService` 和 `registerView`。提示词注入器可在用户发送或重试时补充用户提示词/系统提示词。参考 [`plugins/`](plugins/) 的内置实现。
+- 需要接管同源 URL（例如做工作区前端预览）时，用 `api.serviceWorker.register(name, { prefix, fetch })` 向共享 Service Worker 注册路由，打开受控资源前 `await api.serviceWorker.ready()`。该 API 需要 HTTPS 或 localhost，完整契约和示例见[插件开发指南](docs/plugins.md)。
 - 用 `api.on` 订阅 `mounted`、`settings`、`turn:start`、`message`、`tool:result`、`turn:end` 等事件。切换配置时宿主会销毁旧插件实例并中止 `api.signal`；额外资源用 `api.cleanup(fn)` 或返回清理函数。注册逻辑放在 `activate` 中。
 
 ## 验证
 
-`python tests/browser_smoke.py` 使用 Playwright 和 Edge 跑端到端验证，模型和 GitHub 镜像使用本地响应。可用 `LAPIS_DOIT_BROWSER_CHANNEL` 切换浏览器通道（空字符串使用 Playwright Chromium，也兼容旧变量 `PORTACODE_BROWSER_CHANNEL`）。设置 `LAPIS_DOIT_TEST_ALPINE=1` 仅在自行加载旧的外部 PortaBox 插件时验证对应 CDN/COI 路径（默认项目不包含该插件）；设置 `LAPIS_DOIT_TEST_XTERM=1` 使用真实 xterm.js CDN。两个变量也兼容旧的 `PORTACODE_TEST_ALPINE` 与 `PORTACODE_TEST_XTERM`。
+`python tests/browser_smoke.py` 使用 Playwright 和 Edge 跑端到端验证，模型和 GitHub 镜像使用本地响应。可用 `LAPIS_DOIT_BROWSER_CHANNEL` 切换浏览器通道（空字符串使用 Playwright Chromium）。设置 `LAPIS_DOIT_TEST_XTERM=1` 使用真实 xterm.js CDN。
+
+`python tests/service_worker_smoke.py` 单独验证共享 Service Worker 路由 API：首次注册、响应与错误、iframe 子资源、路由注销以及刷新后的重新注册。
+
+`python tests/frontend_preview_smoke.py` 使用本地模拟模型响应验证前端预览插件：工具调用绑定路由、打开页面、执行脚本、截屏并回传图片、按 `path` 把 PNG 保存到工作区虚拟文件系统、切换标签页/小窗、地址栏路径、URL 历史任务栏的定宽渐隐/线条/详情行/切换与关闭、隐藏历史栏设置、刷新恢复、加载失败的 Error 页与错误原因，以及注销路由。
+
+`python tests/terminal_theme_smoke.py` 验证终端在铺满和小窗模式下都跟随界面主题，以及自定义 CSS 对窗口终端的覆盖。
