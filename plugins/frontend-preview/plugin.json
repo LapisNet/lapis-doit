@@ -1,1 +1,1 @@
-{"id":"frontend-preview","version":"1.0.1","apiVersion":1,"entry":"./index.js","dependencies":["base-ui"],"capabilities":["workspace","ui","tools"]}
+{"id":"frontend-preview","version":"1.0.2","apiVersion":1,"entry":"./index.js","dependencies":["base-ui"],"capabilities":["workspace","ui","tools"]}

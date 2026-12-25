@@ -90,7 +90,7 @@ export async function activate(api) {
 
 清单声明 `"dependencies": ["base-ui"]`。宿主强制加载 `base-ui`，提供模板、基础 CSS、聊天交互和 `base-ui/v1` 服务。主题可以在 `activate` 时注册外观，只有选中的主题才会执行 `apply(root)`。优先级高者生效，同级后注册者生效。`claudecode-like-ui` 的优先级是 `-1`，默认主题 NeoLapis 使用 `0`。
 
-插件可通过 `api.service('base-ui/v1').dialog({ title, message, actions })` 显示继承当前主题的原生对话框，拖动标题栏可移动位置。每个 action 可设 `{ label, value, primary }`；Promise 在选择后返回 `value`，Esc 或关闭时返回 `null`。`base-ui/v1.prompt({ title, message, options, multiple, placeholder, signal })` 显示带可选项和自由输入框的提问对话框；`multiple: true` 时返回选项/输入数组，否则返回字符串。传入 `questions: [{ question, options, multiple, placeholder }]` 可显示多题表单并返回答案数组（多选题为数组）。取消、Esc 或 `signal` 中止时返回 `null`。这些方法在界面挂载后可用。
+插件可通过 `api.service('base-ui/v1').dialog({ title, message, actions })` 显示继承当前主题的原生对话框。每个 action 可设 `{ label, value, primary }`；Promise 在选择后返回 `value`，Esc 或关闭时返回 `null`。`base-ui/v1.prompt({ title, message, options, multiple, placeholder, signal })` 显示带可选项和自由输入框的提问对话框；`multiple: true` 时返回选项/输入数组，否则返回字符串。传入 `questions: [{ question, options, multiple, placeholder }]` 可显示多题表单并返回答案数组（多选题为数组）。取消、Esc 或 `signal` 中止时返回 `null`。这些方法在界面挂载后可用。
 
 ```js
 export function activate(api) {
@@ -300,7 +300,7 @@ export function activate(api) {
 
 默认配置已启用 `frontend-preview`。顶栏「预览」或 `/preview [目标]` 打开面板：标签页模式占据聊天区，浮动模式是可拖动的小窗（模式保存在本地设置 `previewFloating`）。小窗模式下「标签页」按钮旁有窗口尺寸下拉框：默认 750×550、手机 390×844、平板 768×1024、笔记本 1024×768、桌面 1280×800，选择保存在 `previewWindowSize`；超出屏幕可用范围时会自动限制到视口内，标签页模式隐藏该下拉框。地址栏接受工作区路径（如 `dist/index.html`）、已绑定路由（如 `/__preview/app/`）或 http(s) URL；直接输入工作区路径时会按绑定的目录映射到对应路由。路由文件以 `cache-control: no-store` 返回并自动补 `index.html`；无扩展名的路径会尝试 `path/index.html`、`path.html`，无扩展名的 HTML 导航未命中时回退到绑定目录的 `index.html`（SPA）；带扩展名且不存在的文件返回 404。HTML 响应会注入预览 bridge，用于执行脚本、截屏和同步 iframe 地址。
 
-预览面板带有一条 URL 历史任务栏：标签页模式下位于 iframe 区域底部，小窗模式下位于 URL 栏上方。每次导航的 URL 去重后按首次出现顺序追加（最多保留 50 条），当前 URL 用强调色高亮；条目文字固定约 `20ch` 宽（约 `https://example.com/` 的长度），超出部分向右渐隐，悬停可看完整标题和 URL。条目之间用 1px 竖线分隔，右侧的 `×` 移除该条目；移除当前条目时切到右侧相邻条目，没有右侧条目则切到左侧，全部移除后回到空状态。历史栏下方还有一行详情，显示当前条目的完整页面标题（能获取到 `document.title` 时）和完整 URL。历史记录保存标题，记录结构兼容早先的纯 URL 字符串数组。设置 → 前端预览中的「隐藏 URL 历史记录栏」对应 `api.settings().previewHistoryHidden`，开启后隐藏历史栏及详情行但保留记录。历史、最近目标和绑定按工作区一起保存在 `localStorage`，刷新后恢复。
+预览面板带有一条 URL 历史任务栏：标签页模式下位于 iframe 区域底部，小窗模式下位于 URL 栏上方。每次导航的 URL 去重后按首次出现顺序追加（最多保留 50 条），当前 URL 用强调色高亮；条目文字最大约 `20ch` 宽（约 `https://example.com/` 的长度），超出部分向右渐隐，悬停可看完整标题和 URL。条目总宽始终不超过历史栏且不显示横向滚动条：条目较多或面板变窄时自动等宽压缩，宽度降到不大于 `5ch` 时自动丢弃最前面的历史条目并写回 `localStorage`，铺满和小窗模式都适用。条目之间用 1px 竖线分隔，右侧的 `×` 移除该条目；移除当前条目时切到右侧相邻条目，没有右侧条目则切到左侧，全部移除后回到空状态。历史栏下方还有一行详情，显示当前条目的完整页面标题（能获取到 `document.title` 时）和完整 URL。历史记录保存标题，记录结构兼容早先的纯 URL 字符串数组。设置 → 前端预览中的「隐藏 URL 历史记录栏」对应 `api.settings().previewHistoryHidden`，开启后隐藏历史栏及详情行但保留记录。历史、最近目标和绑定按工作区一起保存在 `localStorage`，刷新后恢复。
 
 预览加载失败时可检测的错误会显示在 iframe 区域内的 Error 页：居中标题 `Error`，下方说明「无法加载该站点，可能是由于浏览器安全策略，域名不存在，路径错误等」，再下面以等宽字体显示能拿到的报错原因，例如路由返回的 `未找到预览文件…`、`HTTP 404`、请求超时或目标解析错误。绑定路由和同源目标在导航前会用 `HEAD` 预检状态；路由错误响应的 `x-lapis-preview-error` 头携带原因文本，跨域 URL 用 `no-cors` 请求检测网络层失败，加载超时也会显示 Error 页。之后重新导航或在任务栏点击其他条目会清除错误页；焦点在当前条目上会重试。
 

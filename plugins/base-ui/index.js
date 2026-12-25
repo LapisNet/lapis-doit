@@ -250,59 +250,11 @@ function markdown(source) {
 async function mount(api) {
   const { root, agent, signal } = api;
   const $ = (id) => root.querySelector(`#${id}`);
-  const dragOffsets = new WeakMap();
-  const makeDialogDraggable = (element, handleSelector = '.dialog-header') => {
-    const handle = element?.querySelector(handleSelector);
-    if (!handle) return;
-    handle.classList.add('dialog-drag-handle');
-    handle.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0 || event.target.closest('button, a, input, select, textarea, [data-no-drag]')) return;
-      const offset = dragOffsets.get(element) || { x: 0, y: 0 };
-      const rect = element.getBoundingClientRect();
-      const baseLeft = rect.left - offset.x;
-      const baseTop = rect.top - offset.y;
-      const width = element.offsetWidth || rect.width;
-      const minVisible = Math.min(96, width);
-      const startX = event.clientX;
-      const startY = event.clientY;
-      event.preventDefault();
-      handle.setPointerCapture?.(event.pointerId);
-      handle.classList.add('is-dragging');
-      const move = (ev) => {
-        const rawLeft = baseLeft + offset.x + (ev.clientX - startX);
-        const rawTop = baseTop + offset.y + (ev.clientY - startY);
-        const maxLeft = Math.max(0, window.innerWidth - minVisible);
-        const minLeft = Math.min(0, -width + minVisible);
-        const maxTop = Math.max(0, window.innerHeight - 48);
-        const left = Math.min(Math.max(rawLeft, minLeft), maxLeft);
-        const top = Math.min(Math.max(rawTop, 0), maxTop);
-        const x = left - baseLeft;
-        const y = top - baseTop;
-        dragOffsets.set(element, { x, y });
-        element.style.translate = `${x}px ${y}px`;
-      };
-      const stop = (ev) => {
-        handle.removeEventListener('pointermove', move);
-        handle.removeEventListener('pointerup', stop);
-        handle.removeEventListener('pointercancel', stop);
-        handle.classList.remove('is-dragging');
-        if (ev?.pointerId != null && handle.hasPointerCapture?.(ev.pointerId)) handle.releasePointerCapture(ev.pointerId);
-      };
-      handle.addEventListener('pointermove', move);
-      handle.addEventListener('pointerup', stop);
-      handle.addEventListener('pointercancel', stop);
-    }, { signal });
-    element.addEventListener('close', () => {
-      dragOffsets.set(element, { x: 0, y: 0 });
-      element.style.removeProperty('translate');
-    }, { signal });
-  };
   const sharedDialog = document.createElement('dialog');
   sharedDialog.className = 'settings-dialog shared-dialog';
   sharedDialog.setAttribute('aria-labelledby', 'shared-dialog-title');
   sharedDialog.innerHTML = '<form method="dialog" class="settings-form"><div class="dialog-header"><h2 id="shared-dialog-title"></h2></div><div class="dialog-body"><p data-shared-dialog-message></p></div><div class="dialog-footer" data-shared-dialog-actions></div></form>';
   root.append(sharedDialog);
-  makeDialogDraggable(sharedDialog);
   const sharedService = api.service('base-ui/v1');
   sharedService.showDialog = ({ title, message = '', actions = [{ label: '确定', value: true, primary: true }] }) => new Promise((resolve) => {
     const heading = sharedDialog.querySelector('#shared-dialog-title');
@@ -328,7 +280,6 @@ async function mount(api) {
   promptDialog.setAttribute('aria-labelledby', 'prompt-dialog-title');
   promptDialog.innerHTML = `<form method="dialog" class="settings-form"><div class="dialog-header"><h2 id="prompt-dialog-title"></h2></div><div class="dialog-body"><p data-prompt-message></p><div class="row-actions" data-prompt-options></div><div class="prompt-questions" data-prompt-questions></div><label data-prompt-answer-field><span>你的回答</span><textarea data-prompt-input rows="3"></textarea></label><p role="status" data-prompt-status></p></div><div class="dialog-footer"><button type="button" class="btn-secondary" data-prompt-cancel>取消</button><button type="submit" class="btn-primary" data-prompt-submit>提交</button></div></form>`;
   root.append(promptDialog);
-  makeDialogDraggable(promptDialog);
 
   const lightbox = document.createElement('dialog');
   lightbox.className = 'media-lightbox';
@@ -345,7 +296,6 @@ async function mount(api) {
     <div class="media-lightbox-body"><img data-lightbox-img alt=""></div>
   </div>`;
   root.append(lightbox);
-  makeDialogDraggable(lightbox, '.media-lightbox-bar');
   const openLightbox = (url, name = 'image.png') => {
     const safe = safeUrl(url);
     if (!safe) return;
@@ -556,7 +506,6 @@ async function mount(api) {
   if (!transcript || !composer || !prompt) throw new Error('base-ui 界面需要 transcript、composer-form 和 prompt-input');
 
   const dialog = $('settings-dialog');
-  makeDialogDraggable(dialog);
   const popup = $('slash-popup');
   const attachmentsEl = $('composer-attachments');
   const attachmentInput = $('attachment-input');
@@ -1410,7 +1359,6 @@ async function mount(api) {
     api.updateSettings({ theme: themes[(themes.indexOf(api.settings().theme) + 1) % themes.length] });
   };
   const sessionsDialog = $('sessions-dialog');
-  makeDialogDraggable(sessionsDialog);
   const sidebar = $('session-sidebar');
   const sidebarButton = $('btn-show-sidebar');
   const toggleSidebar = (open) => {

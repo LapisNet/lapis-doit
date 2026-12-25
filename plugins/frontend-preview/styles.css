@@ -176,29 +176,30 @@
 .frontend-preview-task-list {
   display: flex;
   align-items: center;
-  gap: 0;
+  gap: 21px;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: thin;
+  overflow: hidden;
 }
 .frontend-preview-task {
+  position: relative;
   display: inline-flex;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   align-items: center;
   min-width: 0;
 }
 .frontend-preview-task + .frontend-preview-task::before {
   content: '';
-  flex: none;
-  align-self: center;
+  position: absolute;
+  left: -11px;
+  top: 50%;
+  transform: translateY(-50%);
   width: 1px;
   height: 1.1em;
-  margin: 0 10px;
   background: var(--border-strong, #4a5667);
 }
 .frontend-preview-task-main {
   display: flex;
-  flex: none;
+  flex: 0 1 20ch;
   align-items: center;
   width: 20ch;
   min-width: 0;

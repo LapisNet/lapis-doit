@@ -1924,16 +1924,6 @@ html, body {
   flex-shrink: 0;
 }
 
-.dialog-drag-handle {
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-}
-
-.dialog-drag-handle.is-dragging {
-  cursor: grabbing;
-}
-
 .dialog-footer {
   border-bottom: none;
   border-top: 1px solid var(--border);

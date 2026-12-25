@@ -1,6 +1,7 @@
 const APP_ROOT = new URL('../../', import.meta.url);
 const STORAGE_PREFIX = 'lapis-doit_preview_v1:';
 const HISTORY_LIMIT = 50;
+const HISTORY_MIN_ENTRY_CHARS = 5;
 const WINDOW_SIZES = new Set(['default', 'phone', 'tablet', 'laptop', 'desktop']);
 const RESERVED_ROUTES = ['js/', 'plugins/', 'configs/', 'tests/', 'docs/'];
 const MIME_TYPES = {
@@ -574,12 +575,38 @@ export async function activate(api) {
         url.textContent = activeEntry.url;
         taskDetail.append(url);
       }
-      const activeItem = taskList.querySelector('[data-active="true"]');
-      if (activeItem) {
-        const box = activeItem.getBoundingClientRect();
-        const view = taskList.getBoundingClientRect();
-        if (box.left < view.left) taskList.scrollLeft -= view.left - box.left;
-        else if (box.right > view.right) taskList.scrollLeft += box.right - view.right;
+      fitHistoryTasks();
+    };
+
+    const historyEntryMinWidth = (main) => {
+      const probe = document.createElement('span');
+      probe.style.cssText = `position:absolute;visibility:hidden;pointer-events:none;width:${HISTORY_MIN_ENTRY_CHARS}ch;`;
+      main.append(probe);
+      const width = probe.getBoundingClientRect().width;
+      probe.remove();
+      return width;
+    };
+
+    const fitHistoryTasks = () => {
+      if (!panel.open || tasks.hidden || !history.length || taskList.clientWidth <= 0) return;
+      const firstMain = taskList.querySelector('.frontend-preview-task-main');
+      if (!firstMain) return;
+      const minWidth = historyEntryMinWidth(firstMain);
+      if (!(minWidth > 0)) return;
+      let removed = false;
+      while (history.length) {
+        let width = Infinity;
+        for (const main of taskList.querySelectorAll('.frontend-preview-task-main')) {
+          width = Math.min(width, main.getBoundingClientRect().width);
+        }
+        if (!(width <= minWidth) && taskList.scrollWidth <= taskList.clientWidth + 1) break;
+        history.shift();
+        removed = true;
+        taskList.querySelector('.frontend-preview-task')?.remove();
+      }
+      if (removed) {
+        persist();
+        renderHistoryTasks();
       }
     };
 
@@ -709,6 +736,7 @@ export async function activate(api) {
       toggle.setAttribute('aria-expanded', String(panel.open));
       toggle.setAttribute('aria-pressed', String(panel.open));
       toggle.textContent = active ? (chat.querySelector('.tool-approval') ? '返回聊天 · 待确认' : '返回聊天') : '◫ 预览';
+      fitHistoryTasks();
     };
 
     const place = (x, y) => {
@@ -1018,6 +1046,9 @@ export async function activate(api) {
       layout();
     });
     api.on('tool:approval', () => { layout(); });
+    const historyResizeObserver = new ResizeObserver(() => fitHistoryTasks());
+    historyResizeObserver.observe(taskList);
+    api.cleanup(() => historyResizeObserver.disconnect());
     syncHistorySetting();
     refreshBindingsHint();
     refreshStatus();
