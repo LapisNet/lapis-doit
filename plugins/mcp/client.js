@@ -8,15 +8,21 @@ export class NativeMCPClient {
   constructor(fetcher = (url, init) => globalThis.fetch(url, init)) {
     this.fetcher = typeof fetcher === 'function' ? fetcher : (url, init) => globalThis.fetch(url, init);
     this.url = '';
-    this.token = '';
+    this.headers = {};
     this.sessionId = null;
     this.tools = [];
     this.nextId = 1;
   }
 
-  configure(url, token = '') {
+  configure(url, customHeaders = {}) {
     this.url = (url || '').trim();
-    this.token = (token || '').trim();
+    if (typeof customHeaders === 'string') {
+      const token = customHeaders.trim();
+      customHeaders = token ? { Authorization: token.startsWith('Bearer ') ? token : `Bearer ${token}` } : {};
+    }
+    this.headers = customHeaders && typeof customHeaders === 'object' && !Array.isArray(customHeaders)
+      ? { ...customHeaders }
+      : {};
     this.sessionId = null;
     this.tools = [];
   }
@@ -24,18 +30,16 @@ export class NativeMCPClient {
   async _rpc(method, params = {}, signal) {
     if (!this.url) throw new Error('MCP URL 未配置');
 
-    const headers = {
+    const headers = new Headers({
       'Content-Type': 'application/json',
       Accept: 'application/json, text/event-stream',
-    };
-    if (this.token) {
-      headers['Authorization'] = this.token.startsWith('Bearer ')
-        ? this.token
-        : `Bearer ${this.token}`;
+    });
+    try {
+      for (const [name, value] of Object.entries(this.headers)) headers.set(name, value);
+    } catch (error) {
+      throw new Error(`无效的 MCP Header：${error.message}`);
     }
-    if (this.sessionId) {
-      headers['Mcp-Session-Id'] = this.sessionId;
-    }
+    if (this.sessionId) headers.set('Mcp-Session-Id', this.sessionId);
 
     const fetcher = this.fetcher;
     const res = await fetcher(this.url, {
@@ -77,14 +81,14 @@ export class NativeMCPClient {
     return json.result;
   }
 
-  async connect() {
+  async connect(signal) {
     if (!this.url) return [];
     await this._rpc('initialize', {
       protocolVersion: '2025-03-26',
       capabilities: {},
       clientInfo: { name: 'Lapis DoIt', version: '0.1.0' },
-    });
-    const list = await this._rpc('tools/list', {});
+    }, signal);
+    const list = await this._rpc('tools/list', {}, signal);
     this.tools = Array.isArray(list?.tools) ? list.tools : [];
     return this.tools;
   }

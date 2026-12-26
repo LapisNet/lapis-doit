@@ -259,18 +259,13 @@
         </fieldset>
 
         <fieldset data-feature="mcp">
-          <legend>远程 MCP Server (Streamable HTTP, 可选)</legend>
-          <label>
-            <span>MCP Endpoint URL (需支持 CORS)</span>
-            <input type="url" id="cfg-mcp-url" placeholder="https://your-mcp-server.example.com/mcp" />
-          </label>
-          <label>
-            <span>MCP Authorization Header (可选)</span>
-            <input type="password" id="cfg-mcp-token" placeholder="Bearer ..." autocomplete="off" />
-          </label>
+          <legend>远程 MCP Servers (Streamable HTTP, 可选)</legend>
+          <div id="cfg-mcp-servers" class="mcp-server-list"></div>
+          <p class="dim mcp-server-hint">名称用于工具名前缀（mcp__名称__工具名），留空时按服务器地址命名。自定义 Headers 每行一个 Name: value，可填写 Authorization、X-API-Key 等。可添加多个 Server 同时连接。</p>
           <div class="row-actions">
+            <button type="button" class="btn-secondary" id="btn-add-mcp-server">＋ 添加 MCP Server</button>
             <button type="button" class="btn-secondary" id="btn-test-mcp">测试连接 MCP</button>
-            <span id="mcp-test-result" class="dim"></span>
+            <span id="mcp-test-result" class="dim status-inline" role="status"></span>
           </div>
         </fieldset>
 

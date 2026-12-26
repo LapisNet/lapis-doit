@@ -51,6 +51,8 @@ python tests/browser_smoke.py
 
 Service Worker 路由可用 `python tests/service_worker_smoke.py` 单独验证。
 
+多 MCP Server 的连接、工具注册和设置界面可用 `python tests/mcp_smoke.py` 验证；插件层的连接、调用路由、失败隔离和配置校验可用 `node tests/mcp_plugin_smoke.mjs` 验证。
+
 前端预览可用 `python tests/frontend_preview_smoke.py` 验证（本地模拟模型响应和工具调用）。
 
 终端主题跟随和自定义 CSS 覆盖可用 `python tests/terminal_theme_smoke.py` 验证。
@@ -58,4 +60,3 @@ Service Worker 路由可用 `python tests/service_worker_smoke.py` 单独验证�
 顶栏工具组的左右箭头和溢出滚动可用 `python tests/topbar_tools_smoke.py` 验证。
 
 改动扩展接口时同步更新 [插件文档](docs/plugins.md)；影响用户操作或配置时同步更新 [README](README.md)。交付时说明实际验证的路径，区分模拟响应与真实外部服务。
-

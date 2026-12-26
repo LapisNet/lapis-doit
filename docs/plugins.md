@@ -84,7 +84,7 @@ export async function activate(api) {
 
 只加载 `welcome` 即可。宿主先激活 `greeting`，再激活 `welcome`。确认加载两个本地示例后，列表中应有这两个 ID，命令返回「你好，小明！」。尝试先停用 `greeting` 会失败；先停用 `welcome` 即可解除依赖。只作为依赖引入的插件在没有引用后不再加载。
 
-项目里的真实例子：[`mcp`](../plugins/mcp/index.js) 公开 `connect`，[`base-ui`](../plugins/base-ui/index.js) 用 `api.service('mcp')` 查找它。MCP 是可选的，未启用时界面会隐藏对应设置。
+项目里的真实例子：[`mcp`](../plugins/mcp/index.js) 通过 `api.service('mcp')` 公开 `connect(url, token)`、`connectAll(servers)` 和 `configured(settings)`，[`base-ui`](../plugins/base-ui/index.js) 用该服务管理多个 MCP Server 的设置与连接。MCP 是可选的，未启用时界面会隐藏对应设置。
 
 ### 基于 base-ui 写主题
 

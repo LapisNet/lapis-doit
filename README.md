@@ -32,15 +32,10 @@ python -m http.server 8080
 
 - **默认 JavaScript 环境**：每次执行创建独立 Worker，支持顶层 `await`、`console.log`、`fs.readFile/writeFile/listFiles/deleteFile`、`require()` 和 `env`；可用 `await require('./helper.js')` 引用 `/workspace` 中的 CommonJS 模块。支持 `/workspace` 内的文本文件；可中断，单次执行限时 10 秒。`fetch(url)` 返回 `{ ok, status, text, truncated }`。单个文本文件写入上限默认 2 MiB，可在「设置 → 工作区」修改，也可在配置的 `workspace.env.maxTextFileBytes` 中设置（字节数）。
 - **网络读取**：模型可以直接调用 `web_fetch` 读取 HTTP(S) 文本，无需写 JS；是否确认由工具权限模式决定。`web_fetch` 和沙盒 `fetch(url)` 共用工作区网络设置，都是不带凭据、不跟随重定向的 GET，遵守浏览器 CORS。白名单默认关闭；可在「设置 → 工作区网络」勾选并保存，或预设 `workspace.network.enabled: true`。启用后仅允许列出的来源，列表为空时全部禁止。
-  <!--
-  Alpine 容器相关说明暂时注释：外置 Alpine 插件尚未实现，后续也不会新增类似的内置插件。
-  - **Alpine（外部可选）**：本项目不内置 Alpine 运行时，仓库也不包含相关插件或预设。若自行以外部插件加载需要跨源隔离的运行时，普通静态部署可配置 `COOP: same-origin` 与 `COEP: credentialless`，并为 `plugins/js-sandbox/runner.html` 添加 `Cross-Origin-Resource-Policy: cross-origin`，以便隔离页面继续使用 JS 环境。默认 JS 环境不需要隔离。Alpine 的命令同步与终端行为取决于所加载的外部插件。
-  - **共享工作区**：JS 与外部 Alpine 运行时使用同一份持久化文本文件。外部运行时若遵循共享接口，每条命令使用独立的 Wasm 实例，启动后复制当前文件到 `/workspace`，返回结果前同步其中新增、修改和删除的普通文件。命令之间只通过持久化工作区保留文件，沙盒内的其他状态不会保留。
-  -->
-- **沙盒终端（可选）**：启用 `terminal` 后，点击顶栏「终端」或输入 `/terminal` 打开，默认铺满聊天区域。在终端标题栏或「设置 → 沙盒终端」切换至小窗，拖动标题栏调整位置。模式会自动保存。终端在铺满和小窗模式下都跟随当前界面主题及自定义 CSS（颜色通过 `--terminal-bg`、`--terminal-fg` 等变量控制），不再有单独的仿真黑色主题选项。直接在提示符（<!-- 如外部 Alpine 运行时的 `$` 或 -->JS 的 `›`）后输入，无需 `!`。首次打开时加载 xterm.js，CDN 不可用时使用纯文本终端。Enter 执行、Shift+Enter 换行、↑/↓ 浏览历史、Ctrl+L 清屏，运行中可点「停止」或按 Ctrl+C。输出和历史留在当前终端实例，不进入聊天或模型上下文；这是逐条执行的终端面板，不提供交互式 TTY。
+- **沙盒终端（可选）**：启用 `terminal` 后，点击顶栏「终端」或输入 `/terminal` 打开，默认铺满聊天区域。在终端标题栏或「设置 → 沙盒终端」切换至小窗，拖动标题栏调整位置。模式会自动保存。终端在铺满和小窗模式下都跟随当前界面主题及自定义 CSS（颜色通过 `--terminal-bg`、`--terminal-fg` 等变量控制），不再有单独的仿真黑色主题选项。直接在 JS 的 `›` 提示符后输入，无需 `!`。首次打开时加载 xterm.js，CDN 不可用时使用纯文本终端。Enter 执行、Shift+Enter 换行、↑/↓ 浏览历史、Ctrl+L 清屏，运行中可点「停止」或按 Ctrl+C。输出和历史留在当前终端实例，不进入聊天或模型上下文；这是逐条执行的终端面板，不提供交互式 TTY。
 - **环境文件管理器**：默认启用 `environment-files`，顶栏「文件」按钮切换工作区管理视图。路径栏、面包屑和 `..` 可导航目录；文件可预览、编辑、保存、下载，条目菜单可压缩、重命名、移动、复制、删除。文本和常见图片有内置预览，未知后缀点击后下载。删除会确认，写入已有文件也会确认覆盖。
 
-<!-- 默认项目不包含 Alpine 运行时插件；如需使用外部运行时，`moduleUrl` 等插件选项与 CDN 入口请以该插件自身的说明为准。 -->
+- **远程 MCP**：启用 `mcp` 后，可在「设置 → 远程 MCP Servers」配置多个 Streamable HTTP MCP Server（需支持 CORS）。每个 Server 纵向填写名称、Endpoint URL 和自定义 Headers（每行一个 `Name: value`，可写 `Authorization`、`X-API-Key` 等）；名称用于工具名前缀（`mcp__服务器名__工具名`），留空时按地址生成，重名会自动加后缀。保存后同时连接，`/mcp` 查看各服务器及工具；单个连接失败不影响其他服务器。兼容旧的单 `mcpUrl` / `mcpToken` 设置。
 - **本机目录**：加载 `local-files` 后，可在设置中手动导入、导出（也可用 `/import`、`/export`）。支持目录读写和 OPFS 时，「选择同步目录」按工作区记住授权目录，约每 2.5 秒检查一次新增和修改的文件（≤ 2 MiB，跳过 `.git`、`node_modules`）。首次连接不把工作区独有文件写到本机；冲突和单侧删除需手动处理。忘记目录可停止同步。输入框显示工作区 ID、`/workspace` 和浏览器提供的本机目录名，标准浏览器不提供绝对路径。
 - **持久化**：工作区优先用 OPFS，聊天历史与工具卡片用 IndexedDB。`default` 工作区沿用旧版工作区目录；不同工作区 ID 的文件和历史分开保存。
 - **会话**：用「＋ 新会话」或 `/new` 新建会话。点击侧栏会话右侧的 Fork 图标可复制完整历史并切换到新分支。「管理会话」或 `/sessions` 可切换、重命名、删除、导入和导出。单个 JSON 是原始 `messages` 数组，全部导出为 JSONL（每行一个数组）。可同时导入多个文件，导入会新建会话，保留当前会话。`/clear` 只清空当前会话。同一工作区的会话共享文件，各自有独立的模型上下文。
@@ -157,6 +152,8 @@ export async function activate(api) {
 ## 验证
 
 `python tests/browser_smoke.py` 使用 Playwright 和 Edge 跑端到端验证，模型和 GitHub 镜像使用本地响应。可用 `LAPIS_DOIT_BROWSER_CHANNEL` 切换浏览器通道（空字符串使用 Playwright Chromium）。设置 `LAPIS_DOIT_TEST_XTERM=1` 使用真实 xterm.js CDN。
+
+`python tests/mcp_smoke.py` 用本地模拟的 MCP 端点验证多服务器设置、同时连接、工具名注册、`/mcp` 输出、刷新后重连和删除服务器；`node tests/mcp_plugin_smoke.mjs` 验证 MCP 插件的连接、调用路由、失败隔离和配置校验。
 
 `python tests/service_worker_smoke.py` 单独验证共享 Service Worker 路由 API：首次注册、响应与错误、iframe 子资源、路由注销以及刷新后的重新注册。
 

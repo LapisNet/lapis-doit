@@ -32,6 +32,7 @@ export const DEFAULT_SETTINGS = {
   contextWindow: 0,
   mcpUrl: '',
   mcpToken: '',
+  mcpServers: [],
 };
 
 /* ---------------- 1. localStorage (Settings) ---------------- */

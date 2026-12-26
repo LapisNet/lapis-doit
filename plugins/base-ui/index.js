@@ -1311,10 +1311,120 @@ async function mount(api) {
     }));
   };
 
+  const mcp = api.service('mcp');
+  const mcpSection = root.querySelector('[data-feature="mcp"]');
+  if (!mcp) mcpSection?.remove();
+  let mcpTestId = 0;
+  const makeMcpServerRow = (server = {}, index = 0) => {
+    const row = document.createElement('div');
+    row.className = 'mcp-server-row';
+    row.setAttribute('data-mcp-row', '');
+    const head = document.createElement('div');
+    head.className = 'mcp-server-row-head';
+    const title = document.createElement('strong');
+    title.className = 'mcp-server-title';
+    title.textContent = `MCP Server ${index + 1}`;
+    head.append(title);
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'btn-secondary btn-compact';
+    remove.dataset.mcpRemove = '';
+    remove.title = '删除此 MCP Server';
+    remove.textContent = '删除';
+    head.append(remove);
+    row.append(head);
+    const addField = (labelText, control) => {
+      const label = document.createElement('label');
+      const caption = document.createElement('span');
+      caption.textContent = labelText;
+      label.append(caption, control);
+      row.append(label);
+    };
+    const input = (type, datasetKey, value, placeholder) => {
+      const element = document.createElement('input');
+      element.type = type;
+      element.autocomplete = 'off';
+      element.placeholder = placeholder;
+      element.dataset[datasetKey] = '';
+      element.value = typeof value === 'string' ? value : '';
+      return element;
+    };
+    addField('名称', input('text', 'mcpName', server.name, `mcp${index + 1}`));
+    addField('Endpoint URL (需支持 CORS)', input('url', 'mcpUrl', server.url, 'https://your-mcp-server.example.com/mcp'));
+    const headers = document.createElement('textarea');
+    headers.rows = 2;
+    headers.spellcheck = false;
+    headers.autocomplete = 'off';
+    headers.placeholder = 'Authorization: Bearer ...\nX-API-Key: ...';
+    headers.dataset.mcpHeaders = '';
+    headers.value = server.headers && typeof server.headers === 'object'
+      ? Object.entries(server.headers).map(([name, value]) => `${name}: ${value}`).join('\n')
+      : '';
+    addField('自定义 Headers（可选，每行一个 Name: value）', headers);
+    return row;
+  };
+  const renderMcpServers = (servers) => {
+    const list = $('cfg-mcp-servers');
+    if (!list) return;
+    list.replaceChildren(...(Array.isArray(servers) ? servers : []).map((server, index) => makeMcpServerRow(server, index)));
+  };
+  const parseMcpHeaders = (text) => {
+    const headers = {};
+    for (const [index, raw] of String(text || '').split(/\r?\n/).entries()) {
+      const line = raw.trim();
+      if (!line) continue;
+      const separator = line.indexOf(':');
+      if (separator <= 0) throw new Error(`自定义 Headers 第 ${index + 1} 行应为 Name: value`);
+      const name = line.slice(0, separator).trim();
+      if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(name)) {
+        throw new Error(`自定义 Headers 第 ${index + 1} 行名称无效：${name}`);
+      }
+      headers[name] = line.slice(separator + 1).trim();
+    }
+    return headers;
+  };
+  const collectMcpServers = () => [...($('cfg-mcp-servers')?.querySelectorAll('[data-mcp-row]') || [])].map((row) => ({
+    name: row.querySelector('[data-mcp-name]').value.trim(),
+    url: row.querySelector('[data-mcp-url]').value.trim(),
+    headers: parseMcpHeaders(row.querySelector('[data-mcp-headers]').value),
+  })).filter((server) => server.url);
+  const describeMcpResult = (result) => {
+    if (!result?.servers?.length) return '未配置 MCP Server';
+    const failures = result.servers.filter((server) => server.error);
+    const connected = result.servers.length - failures.length;
+    const pieces = [];
+    if (connected) pieces.push(`已连接 ${connected} 个 MCP Server，共 ${result.totalTools} 个工具`);
+    if (failures.length) pieces.push(`${failures.length} 个连接失败：${failures.map((server) => `${server.name}：${server.error}`).join('；')}`);
+    return pieces.join('；');
+  };
+  listen($('btn-add-mcp-server'), 'click', () => {
+    const list = $('cfg-mcp-servers');
+    if (!list) return;
+    const row = makeMcpServerRow({}, list.children.length);
+    list.append(row);
+    row.querySelector('[data-mcp-url]')?.focus();
+  });
+  listen($('cfg-mcp-servers'), 'click', (event) => {
+    const remove = event.target.closest('[data-mcp-remove]');
+    if (remove) remove.closest('[data-mcp-row]')?.remove();
+  });
+  listen($('btn-test-mcp'), 'click', async () => {
+    const status = $('mcp-test-result');
+    if (!status) return;
+    const testId = ++mcpTestId;
+    status.textContent = '正在连接…';
+    try {
+      const result = await mcp.connectAll(collectMcpServers());
+      if (testId === mcpTestId && !result.stale) status.textContent = describeMcpResult(result);
+    } catch (error) {
+      if (testId === mcpTestId) status.textContent = error.message;
+    }
+  });
+
   const openSettings = ({ focusModalities = false } = {}) => {
     if (!dialog) return api.manager.open();
     const s = api.settings();
-    for (const [id, value] of Object.entries({ provider: s.provider, 'base-url': s.baseUrl, 'api-key': s.apiKey, model: s.model, theme: s.theme, 'mcp-url': s.mcpUrl, 'mcp-token': s.mcpToken })) {
+    for (const [id, value] of Object.entries({ provider: s.provider, 'base-url': s.baseUrl, 'api-key': s.apiKey, model: s.model, theme: s.theme })) {
       if ($(`cfg-${id}`)) $(`cfg-${id}`).value = value || '';
     }
     if ($('cfg-api-key')) $('cfg-api-key').type = 'password';
@@ -1322,6 +1432,9 @@ async function mount(api) {
     if ($('cfg-max-tool-calls')) $('cfg-max-tool-calls').value = s.maxToolCalls ?? 0;
     if ($('cfg-topbar-visible')) $('cfg-topbar-visible').value = topbarVisibleCount(s);
     if ($('cfg-topbar-threshold')) $('cfg-topbar-threshold').value = topbarArrowThreshold(s);
+    if (mcp && $('cfg-mcp-servers')) renderMcpServers(mcp.configured(s));
+    if ($('mcp-test-result')) $('mcp-test-result').textContent = '';
+    mcpTestId += 1;
     if ($('cfg-provider-preset')) $('cfg-provider-preset').value = '';
     fetchedModels = [];
     fetchedContexts = null;
@@ -1811,14 +1924,6 @@ async function mount(api) {
     syncModalitySettingsUI();
   });
 
-  const mcp = api.service('mcp');
-  const mcpSection = root.querySelector('[data-feature="mcp"]');
-  if (!mcp) mcpSection?.remove();
-  listen($('btn-test-mcp'), 'click', async () => {
-    const status = $('mcp-test-result');
-    try { status.textContent = `已连接 ${(await mcp.connect(get('mcp-url'), get('mcp-token'))).length} 个工具`; }
-    catch (error) { status.textContent = error.message; }
-  });
   listen($('settings-form'), 'submit', async (event) => {
     event.preventDefault();
     const previous = api.settings();
@@ -1837,12 +1942,29 @@ async function mount(api) {
     if ($('cfg-max-tool-calls')) patch.maxToolCalls = Number(get('max-tool-calls'));
     if ($('cfg-topbar-visible')) patch.topbarVisibleCount = topbarVisibleCount({ topbarVisibleCount: get('topbar-visible') });
     if ($('cfg-topbar-threshold')) patch.topbarArrowThreshold = topbarArrowThreshold({ topbarArrowThreshold: get('topbar-threshold') });
-    if (mcp) Object.assign(patch, { mcpUrl: get('mcp-url'), mcpToken: get('mcp-token') });
+    let mcpServers = [];
+    if (mcp) {
+      try { mcpServers = collectMcpServers(); }
+      catch (error) {
+        const status = $('mcp-test-result');
+        if (status) {
+          status.textContent = error.message;
+          status.scrollIntoView({ block: 'nearest' });
+        }
+        return;
+      }
+      Object.assign(patch, { mcpServers, mcpUrl: '', mcpToken: '' });
+    }
     api.updateSettings(patch);
     dialog.close();
     if (mcp) {
-      try { await mcp.connect(patch.mcpUrl, patch.mcpToken); }
-      catch (error) { note(`MCP 连接失败：${error.message}`); }
+      try {
+        const result = await mcp.connectAll(mcpServers);
+        if (!result.stale) {
+          const failed = result.servers.filter((server) => server.error);
+          if (failed.length) note(`MCP 连接失败：${failed.map((server) => `${server.name}：${server.error}`).join('；')}`);
+        }
+      } catch (error) { note(`MCP 连接失败：${error.message}`); }
     }
   });
 

@@ -150,11 +150,21 @@ export function parseConfig(value) {
       }
     }
   }
+  const mcpServers = value.settings?.mcpServers;
+  if (mcpServers !== undefined && (!Array.isArray(mcpServers) || mcpServers.some((server) =>
+    !server || typeof server !== 'object' || typeof server.url !== 'string' || !server.url.trim() ||
+    (server.name !== undefined && typeof server.name !== 'string')))) {
+    throw new Error('settings.mcpServers 的每一项需要 url（可选 name）');
+  }
   if (value.runtime != null && typeof value.runtime !== 'string') throw new Error('无效的 runtime');
   if (value.layout != null && (!value.layout || typeof value.layout !== 'object' || typeof value.layout.template !== 'string')) throw new Error('layout.template 必须是 URL');
   if (value.providers != null && (!Array.isArray(value.providers) || value.providers.some((p) =>
     !p || typeof p.id !== 'string' || typeof p.provider !== 'string' || typeof p.baseUrl !== 'string' || !httpUrl(p.baseUrl)))) throw new Error('无效的 providers');
   const settings = Object.fromEntries(Object.entries(value.settings || {}).filter(([key]) =>
-    ['provider', 'baseUrl', 'model', 'theme', 'reasoningEffort', 'mcpUrl', 'maxToolCalls', 'permissionMode', 'contextWindow', 'maxTextFileBytes', 'modelModalities'].includes(key)));
+    ['provider', 'baseUrl', 'model', 'theme', 'reasoningEffort', 'mcpUrl', 'mcpServers', 'maxToolCalls', 'permissionMode', 'contextWindow', 'maxTextFileBytes', 'modelModalities'].includes(key)));
+  if (Array.isArray(settings.mcpServers)) {
+    // Tokens are local secrets: presets may define endpoints, but never carry credentials.
+    settings.mcpServers = settings.mcpServers.map(({ name, url }) => ({ name: name || '', url: url.trim() }));
+  }
   return { ...value, settings, workspace, plugins };
 }
