@@ -1,3 +1,5 @@
 /local/
 *.bak
 /ChangeLog.md
+__pycache__/
+*.py[cod]
