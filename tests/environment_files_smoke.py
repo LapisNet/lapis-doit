@@ -1,4 +1,5 @@
 """Browser smoke test for the optional environment-files plugin."""
+from contextlib import contextmanager
 import functools
 import http.server
 import json
@@ -13,11 +14,21 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
+@contextmanager
+def serving(server):
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        thread.join()
+
+
 def main():
     root = Path(__file__).resolve().parents[1]
     handler = functools.partial(QuietHandler, directory=root)
-    with http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright() as pw:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+    with http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, serving(server), sync_playwright() as pw:
         base = f'http://127.0.0.1:{server.server_port}'
         browser = pw.chromium.launch(channel='msedge')
         page = browser.new_page()
@@ -38,9 +49,15 @@ def main():
             field.fill('!' + code)
             field.press('Enter')
 
-        def command(text):
+        def command(text, wait_for_reload=False):
+            previous_root = page.locator('.lapis-doit-layout').element_handle() if wait_for_reload else None
             field.fill(text)
             field.press('Enter')
+            if wait_for_reload:
+                # Plugin load/unload commits a new UI tree; waiting only for the input
+                # to be enabled can land on the old tree just before it is replaced.
+                page.wait_for_function('(root) => !root.isConnected', arg=previous_root)
+                expect(field).to_be_enabled()
 
         run('await fs.createDirectory("docs/nested"); await fs.writeFile("docs/README.md", "# Workspace docs\\noriginal text"); await fs.writeFile("docs/nested/note.txt", "nested note"); await fs.writeFile("docs/sample.box", "box data"); await fs.writeBytes("docs/pixel.png", Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/X9sAAAAASUVORK5CYII="), c => c.charCodeAt(0))); console.log("files seeded")')
         expect(page.locator('.tool-output').last).to_contain_text('files seeded')
@@ -72,11 +89,10 @@ def main():
         }''', 'application/javascript'))
 
         command('/plugin load environment-files')
-        toggle = page.get_by_role('button', name='文件')
+        toggle = page.locator('.environment-files-toggle')
         expect(toggle).to_be_visible()
-        expect(page.locator('.environment-files-toggle')).to_have_count(1)
-        command('/plugin load ' + handler_url)
-        expect(field).to_be_enabled()
+        expect(toggle).to_have_count(1)
+        command('/plugin load ' + handler_url, wait_for_reload=True)
         toggle.click()
         view = page.locator('[data-files-view]')
         expect(view).to_be_visible()
@@ -115,7 +131,8 @@ def main():
         expect(box_editor).to_be_visible()
         box_editor.fill('edited box')
         view.locator('[data-preview-save]').click()
-        expect(preview).to_contain_text('edited box')
+        expect(view.locator('[data-preview-mode]')).to_contain_text('已保存')
+        expect(box_editor).to_have_value('edited box')
         view.locator('[data-preview-close]').click()
         listing.locator('.environment-files-entry-main').filter(has_text='pixel.png').click()
         expect(preview.locator('img')).to_be_visible()
@@ -127,12 +144,13 @@ def main():
         operation = page.locator('[data-files-operation]')
         operation.locator('[data-operation-value]').fill('docs.zip')
         operation.locator('button[type=submit]').click()
-        view.locator('[data-files-breadcrumbs]').get_by_role('button', name='workspace').click()
         zip_entry = listing.get_by_role('listitem').filter(has_text='docs.zip')
         expect(zip_entry).to_be_visible()
         with page.expect_download() as download:
             zip_entry.get_by_role('button', name='docs.zip').click()
         assert download.value.suggested_filename == 'docs.zip'
+        listing.get_by_role('button', name='docs', exact=True).click()
+        expect(view.locator('[data-files-breadcrumbs]')).to_contain_text('docs')
 
         page.evaluate("Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true })")
         box_entry = listing.get_by_role('listitem').filter(has_text='sample.box')
@@ -143,8 +161,10 @@ def main():
         box_entry = listing.get_by_role('listitem').filter(has_text='sample.box')
         box_entry.locator('summary').click()
         box_entry.get_by_role('button', name='重命名').click()
-        operation.locator('[data-operation-value]').fill('renamed.box')
-        operation.locator('button[type=submit]').click()
+        rename_input = listing.get_by_role('textbox', name='重命名 sample.box')
+        expect(rename_input).to_be_visible()
+        rename_input.fill('renamed.box')
+        rename_input.press('Enter')
         renamed = listing.get_by_role('listitem').filter(has_text='renamed.box')
         expect(renamed).to_be_visible()
         renamed.locator('summary').click()
@@ -162,9 +182,12 @@ def main():
         expect(moved).to_be_visible()
         moved.locator('summary').click()
         moved.get_by_role('button', name='删除').click()
-        expect(listing.get_by_role('listitem')).not_to_contain_text('moved.box')
-        view.locator('[data-files-path]').fill('/workspace/docs/nested')
-        view.locator('[data-files-path]').press('Enter')
+        expect(listing).not_to_contain_text('moved.box')
+        view.locator('.environment-files-path-spacer').click()
+        path_input = view.locator('[data-files-path]')
+        expect(path_input).to_have_attribute('contenteditable', 'true')
+        path_input.fill('/workspace/docs/nested')
+        path_input.press('Enter')
         expect(view.locator('[data-files-breadcrumbs]')).to_contain_text('nested')
         listing.locator('.environment-files-entry-main').filter(has_text='..').click()
         expect(view.locator('[data-files-breadcrumbs]')).to_contain_text('docs')
@@ -172,9 +195,9 @@ def main():
         toggle.click()
         expect(page.locator('#transcript')).to_be_visible()
         expect(page.locator('.composer-dock')).to_be_visible()
-        command('/plugin unload file-preview-test')
-        command('/plugin unload environment-files')
-        expect(page.get_by_role('button', name='文件')).to_have_count(0)
+        command('/plugin unload file-preview-test', wait_for_reload=True)
+        command('/plugin unload environment-files', wait_for_reload=True)
+        expect(toggle).to_have_count(0)
         browser.close()
     print('Environment files browser smoke check passed')
 
