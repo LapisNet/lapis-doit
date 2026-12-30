@@ -30,6 +30,34 @@ function normalizeUserInput(input) {
   return String(input ?? '');
 }
 
+function acceptTransformedMessage(result) {
+  if (result === undefined || result === null) return null;
+  if (typeof result === 'string') return { role: 'user', content: result };
+  if (Array.isArray(result)) {
+    if (!result.length) return null;
+    const parts = result.map(normalizeContentPart);
+    if (parts.some((part) => part === null)) return null;
+    return { role: 'user', content: normalizeUserInput(parts) };
+  }
+  if (typeof result !== 'object') return null;
+  const part = normalizeContentPart(result);
+  if (part) {
+    return { role: 'user', content: part.type === 'text' ? part.text : [part] };
+  }
+  if (!Object.hasOwn(result, 'content')) return null;
+  if (result.role !== undefined && result.role !== 'user') return null;
+  const content = result.content;
+  if (typeof content === 'string') {
+    return { ...result, role: 'user', content };
+  }
+  if (Array.isArray(content) && content.length) {
+    const parts = content.map(normalizeContentPart);
+    if (parts.some((item) => item === null)) return null;
+    return { ...result, role: 'user', content: normalizeUserInput(parts) };
+  }
+  return null;
+}
+
 function titleFromContent(content) {
   return messageSummaryText(content).trim().replace(/\s+/g, ' ').slice(0, 32);
 }
@@ -155,6 +183,28 @@ export function createAgent(api) {
       topUserPrompt: topUser.join('\n\n'),
       bottomUserPrompt: bottomUser.join('\n\n'),
     };
+  };
+  const runUserMessageTransformers = async ({ content, kind, settings, systemPrompt, messages, signal }) => {
+    let message = { role: 'user', content };
+    for (const entry of api.userMessageTransformers?.() || []) {
+      const text = messageText(message.content);
+      const ctx = {
+        content: message.content,
+        text,
+        prompt: text,
+        kind,
+        settings,
+        workspace,
+        sessionId: current().id,
+        messages,
+        systemPrompt,
+        signal,
+      };
+      const output = await entry.run(ctx);
+      const next = acceptTransformedMessage(output);
+      if (next) message = next;
+    }
+    return message;
   };
 
   const runLoop = async (messages, view, { limit, provider, settings, systemPrompt, signal, userPromptInjection = null }) => {
@@ -441,13 +491,21 @@ export function createAgent(api) {
       const provider = api.provider(settings.provider);
       if (!provider || !settings.baseUrl || !settings.model) throw new Error('请先配置可用的模型提供商、API 地址和模型名');
       const baseSystemPrompt = `You are Lapis DoIt, a browser-native coding assistant. Inspect existing files before editing. Use the tools available in this workspace. ${api.runtime()?.instructions || ''}`;
-      const userContent = normalizeUserInput(input);
       controller = new AbortController();
       const { signal } = controller;
       try {
         view.busy?.(true);
         const messages = await history();
-        messages.push({ role: 'user', content: userContent });
+        const userMessage = await runUserMessageTransformers({
+          content: normalizeUserInput(input),
+          kind: 'submit',
+          settings,
+          systemPrompt: baseSystemPrompt,
+          messages,
+          signal,
+        });
+        const userContent = userMessage.content;
+        messages.push(userMessage);
         const untitled = !current().title;
         if (untitled) current().title = titleFromContent(userContent);
         view.user?.(userContent);

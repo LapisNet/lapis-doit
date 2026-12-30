@@ -66,7 +66,7 @@ export class PluginHost {
     const styles = [];
     const mounts = [];
     const ready = [];
-    const registries = Object.fromEntries(['commands', 'providers', 'runtimes', 'tools', 'toolSources', 'services', 'views', 'promptInjectors'].map((key) => [key, new Map()]));
+    const registries = Object.fromEntries(['commands', 'providers', 'runtimes', 'tools', 'toolSources', 'services', 'views', 'promptInjectors', 'userMessageTransformers'].map((key) => [key, new Map()]));
     const interceptorRegistry = new Map();
     let nextInterceptorSeq = 0;
     const INTERCEPTOR_SCOPES = new Set(['http', 'model', 'tool']);
@@ -299,6 +299,7 @@ export class PluginHost {
       tools: registries.tools,
       toolSources: () => registries.toolSources.values(),
       promptInjectors: () => registries.promptInjectors.values(),
+      userMessageTransformers: () => registries.userMessageTransformers.values(),
       runModelInterceptors: (ctx, terminal) => runInterceptorChain('model', ctx, terminal),
       runToolInterceptors: (ctx, terminal) => runInterceptorChain('tool', ctx, terminal),
     });
@@ -361,6 +362,11 @@ export class PluginHost {
             const position = ({ top: 'top', prepend: 'top', before: 'top', bottom: 'bottom', append: 'bottom', after: 'bottom' })[rawPosition];
             if (!position) throw new Error(`提示词注入器 ${name} 的 position 必须是 top 或 bottom`);
             return register('promptInjectors', name, { pluginId: manifest.id, position, run: injector });
+          },
+          registerUserMessageTransformer: (name, transformer) => {
+            if (typeof name !== 'string' || !name.trim()) throw new Error('无效的用户消息转换器名称');
+            if (typeof transformer !== 'function') throw new Error(`用户消息转换器 ${name} 必须是函数`);
+            return register('userMessageTransformers', name, { pluginId: manifest.id, run: transformer });
           },
           registerService: (name, service) => register('services', name, service),
           registerView: (name, mount) => register('views', name, mount),
