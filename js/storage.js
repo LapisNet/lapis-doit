@@ -29,6 +29,7 @@ export const DEFAULT_SETTINGS = {
   permissionMode: 'allow', // 'allow' | 'ask'
   autoApprove: true,
   maxToolCalls: 0,
+  streamRenderIntervalMs: 20,
   contextWindow: 0,
   mcpUrl: '',
   mcpToken: '',

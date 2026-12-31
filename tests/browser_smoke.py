@@ -34,6 +34,7 @@ def main():
         channel = os.environ.get('LAPIS_DOIT_BROWSER_CHANNEL', 'msedge')
         browser = pw.chromium.launch(channel=channel or None)
         page = browser.new_page()
+        page.add_init_script("try { localStorage.setItem('lapis-doit_notice_seen_v1', '1') } catch {}")
         page.set_default_timeout(6000)
         errors = []
         requests = []
@@ -214,6 +215,7 @@ def main():
             request = route.request.post_data_json
             assert all(message['role'] != 'local_tool' for message in request['messages'])
             user_text = next(message['content'] for message in reversed(request['messages']) if message['role'] == 'user')
+            user_text = user_text.split('\n\n[前端预览自动工作区文件路由]', 1)[0]
             if user_text in ('Unlimited tools', 'Limited tools'):
                 last_user = max(i for i, message in enumerate(request['messages']) if message['role'] == 'user')
                 call_count = sum(message['role'] == 'tool' for message in request['messages'][last_user + 1:])
@@ -327,6 +329,7 @@ def main():
         expect(page.locator('.tool-output').last).to_contain_text('network result')
 
         page.locator('#btn-new-session').click()
+        expect(page.locator('#welcome-banner')).to_be_visible()
         expect(page.locator('.tool-card')).to_have_count(0)
         send('New session prompt')
         note('Separate conversation')
@@ -418,6 +421,7 @@ def main():
         expect(page.locator('#lapis-doit-summary')).to_contain_text('当前配置：default')
 
         strict = browser.new_page()
+        strict.add_init_script("try { localStorage.setItem('lapis-doit_notice_seen_v1', '1') } catch {}")
         strict.goto(base + '/index.html?isolated')
         assert strict.evaluate('crossOriginIsolated')
         strict.evaluate('''async () => {
@@ -707,6 +711,7 @@ def run_upgrade_checks(browser, base, root, respond):
     pdf_bytes = b'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 1/Kids[3 0 R]>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n'
 
     page = browser.new_page(viewport={'width': 1280, 'height': 820})
+    page.add_init_script("try { localStorage.setItem('lapis-doit_notice_seen_v1', '1') } catch {}")
     page.set_default_timeout(8000)
     errors = []
     seen_requests = []
@@ -778,7 +783,7 @@ def run_upgrade_checks(browser, base, root, respond):
                 {'choices': [{'delta': {'content': '<thi'}}]},
                 {'choices': [{'delta': {'content': 'nk>先分析表格与列表需求，再检查边界条件。'}}]},
                 {'choices': [{'delta': {'content': '</th'}}]},
-                {'choices': [{'delta': {'content': 'ink>\n# 验证标题\n\n> 这是一段引用文本。\n\n- 第一项\n- *斜体*与~~删除线~~\n\n1. 步骤一\n2. 步骤二\n\n| 项目 | 状态 |\n| --- | --- |\n| 多模态 | 通过 |\n| 思考折叠 | 通过 |\n\n```js\nconsole.log("hi");\n```\n\n<script>window.mdXss=1</script>'}}]},
+                {'choices': [{'delta': {'content': 'ink>\n# 验证标题\n\n> 这是一段引用文本。\n\n- 第一项\n- *斜体*与~~删除线~~\n\n1. 步骤一\n2. 步骤二\n\n| 项目 | 状态 |\n| --- | --- |\n| 多模态 | 通过 |\n| 思考折叠 | 通过 |\n\n```js\nconsole.log("hi");\n```\n\n<script>window.mdXss=1</script>\n\n![验证图片](/__/files/demo/example.png)'}}]},
                 '[DONE]',
             ])
             return
@@ -977,6 +982,7 @@ def run_upgrade_checks(browser, base, root, respond):
 
     # --- 2) Thinking expand/collapse + <think> tags + enhanced Markdown + persistence ---
     page.locator('#btn-new-session').click()
+    expect(page.locator('#welcome-banner')).to_be_visible()
     send('THINK_NATIVE_TEST')
     note('思考已完成，这是简洁答案。')
     native_box = page.locator('.thinking-box').last
@@ -1000,6 +1006,9 @@ def run_upgrade_checks(browser, base, root, respond):
     # <think>...</think> tag extraction across split chunks + Enhanced Markdown
     send('THINK_TAG_TEST')
     note('验证标题')
+    replay_messages = captured_openai[-1]['body']['messages']
+    replay_assistant = [m for m in replay_messages if m.get('role') == 'assistant'][-1]
+    assert replay_assistant.get('reasoning_content', '').startswith('首先梳理核心模块边界'), replay_assistant
     tag_box = page.locator('.thinking-box').last
     expect(tag_box).to_have_attribute('data-thinking-state', 'collapsed')
     expect(tag_box.locator('.thinking-preview')).to_contain_text('先分析表格与列表需求')
@@ -1012,6 +1021,19 @@ def run_upgrade_checks(browser, base, root, respond):
     expect(last_body.locator('del')).to_contain_text('删除线')
     expect(last_body.locator('.md-table-wrap table tbody tr')).to_have_count(2)
     expect(last_body.locator('.code-block .code-lang')).to_have_text('js')
+    expect(last_body.locator('img.md-image')).to_have_count(1)
+    expect(last_body.locator('img.md-image')).to_have_attribute('alt', '验证图片')
+    markdown_image_src = last_body.locator('img.md-image').get_attribute('src')
+    assert markdown_image_src and markdown_image_src.endswith('/__/files/demo/example.png'), markdown_image_src
+    markdown_image_widths = last_body.locator('img.md-image').evaluate('''async (img) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 2000;
+        canvas.height = 500;
+        img.src = canvas.toDataURL('image/png');
+        await img.decode();
+        return { image: img.getBoundingClientRect().width, body: img.closest('.msg-body').clientWidth };
+    }''')
+    assert markdown_image_widths['image'] <= markdown_image_widths['body'] + 1, markdown_image_widths
     assert page.evaluate('window.mdXss === undefined')
     # Verify copy button on assistant message (mock clipboard for headless Chromium)
     page.evaluate("() => { window.__copied = ''; Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => { window.__copied = t; } }, configurable: true }); }")
@@ -1051,6 +1073,9 @@ def run_upgrade_checks(browser, base, root, respond):
     # Thinking-only assistant message with tool_calls persisted & restored collapsed
     send('THINK_ONLY_TOOL')
     note('工具已完成')
+    tool_replay = captured_openai[-1]['body']['messages']
+    tool_assistant = [m for m in tool_replay if m.get('role') == 'assistant' and m.get('tool_calls')][-1]
+    assert '需要先列出工作区文件来确认状态。' in tool_assistant.get('reasoning_content', ''), tool_assistant
     page.reload()
     note('工具已完成')
     # All visible thinking boxes restored collapsed by default
@@ -1065,6 +1090,7 @@ def run_upgrade_checks(browser, base, root, respond):
     # Streaming manual expand preservation (test via live in-page provider returning delayed chunks)
     # Also verify retry button works without duplicating user message
     page.locator('#btn-new-session').click()
+    expect(page.locator('#welcome-banner')).to_be_visible()
     send('RETRY_TEST')
     note('API HTTP 500')
     expect(page.locator('.msg-retry-inline')).to_be_visible()
@@ -1085,6 +1111,7 @@ def run_upgrade_checks(browser, base, root, respond):
         ])
     page.route(base + '/anth/messages', anthropic_chat)
     page.locator('#btn-new-session').click()
+    expect(page.locator('#welcome-banner')).to_be_visible()
     page.locator('#btn-settings').click()
     page.locator('#cfg-provider').select_option('anthropic')
     page.locator('#cfg-base-url').fill(base + '/anth')
@@ -1106,6 +1133,7 @@ def run_upgrade_checks(browser, base, root, respond):
         payload = route.request.post_data_json
         last_content = payload['messages'][-1]['content']
         last_text = last_content if isinstance(last_content, str) else ' '.join(b.get('text', '') for b in last_content if b.get('type') == 'text')
+        last_text = last_text.split('\n\n[前端预览自动工作区文件路由]', 1)[0]
         if last_text == 'FAIL_TURN':
             route.fulfill(status=500, content_type='application/json', body=json.dumps({'error': {'message': 'boom'}}), headers={'Access-Control-Allow-Origin': '*'})
         else:
@@ -1138,6 +1166,7 @@ def run_upgrade_checks(browser, base, root, respond):
     page.route(base + '/gem/models', gemini_models)
     page.route(base + '/gem/models/gemini-2.5-flash:streamGenerateContent?alt=sse', gemini_stream)
     page.locator('#btn-new-session').click()
+    expect(page.locator('#welcome-banner')).to_be_visible()
     page.locator('#btn-settings').click()
     page.locator('#cfg-provider').select_option('gemini')
     page.locator('#cfg-base-url').fill(base + '/gem')
@@ -1231,6 +1260,7 @@ def run_upgrade_checks(browser, base, root, respond):
     }}''', 'application/javascript'))
 
     page.locator('#btn-new-session').click()
+    expect(page.locator('#welcome-banner')).to_be_visible()
     page.locator('#btn-settings').click()
     page.locator('#cfg-provider').select_option('openai')
     page.locator('#cfg-base-url').fill(base + '/oai')
@@ -1238,7 +1268,7 @@ def run_upgrade_checks(browser, base, root, respond):
     page.locator('#settings-form button[type=submit]').click()
 
     send('/plugin load ' + interceptor_url)
-    expect(page.locator('#lapis-doit-summary')).to_contain_text('14 个插件已启用')
+    expect(page.locator('#lapis-doit-summary')).to_contain_text('15 个插件已启用')
     # Enable network allowlist allowing only `base`
     page.locator('#btn-settings').click()
     page.locator('[data-network-enabled]').check()
@@ -1278,7 +1308,7 @@ def run_upgrade_checks(browser, base, root, respond):
 
     # Unload plugin -> interceptors automatically cleaned up
     send('/plugin unload interceptor-test')
-    expect(page.locator('#lapis-doit-summary')).to_contain_text('13 个插件已启用')
+    expect(page.locator('#lapis-doit-summary')).to_contain_text('14 个插件已启用')
     send('/it-check')
     note('未知命令 /it-check')
     # Subsequent OpenAI call must NOT have X-Test-Intercepted header or MODEL_POST

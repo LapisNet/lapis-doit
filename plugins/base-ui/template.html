@@ -244,6 +244,10 @@
             <span>每轮工具调用上限（0 表示不限）</span>
             <input type="number" id="cfg-max-tool-calls" min="0" max="9007199254740991" step="1" value="0" />
           </label>
+          <label>
+            <span>流式渲染间隔（毫秒，默认 20；0 表示每块立即刷新）</span>
+            <input type="number" id="cfg-stream-interval" min="0" max="5000" step="1" value="20" />
+          </label>
         </fieldset>
 
         <fieldset>

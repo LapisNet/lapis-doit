@@ -19,6 +19,7 @@
     "mcp": "./plugins/mcp/plugin.json",
     "context-manager": "./plugins/context-manager/plugin.json",
     "ask-user": "./plugins/ask-user/plugin.json",
-    "frontend-preview": "./plugins/frontend-preview/plugin.json"
+    "frontend-preview": "./plugins/frontend-preview/plugin.json",
+    "notice": "./plugins/notice/plugin.json"
   }
 }

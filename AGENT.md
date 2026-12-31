@@ -19,7 +19,8 @@
 | `ask_user` 向用户提问工具 | `plugins/ask-user/` |
 | 设置、会话存储、旧历史迁移、工作区文件 | `js/storage.js` |
 | 共享布局、会话侧栏、聊天交互、模型菜单 | `plugins/base-ui/` |
-| 独立主题 | `plugins/claudecode-like-ui/`、默认 `plugins/neolapis-ui/`，均依赖强制加载的 `base-ui` |
+| 独立主题 | `plugins/claudecode-like-ui/`、默认 `plugins/neolapis-ui/`，均依赖 `base-ui`（默认配置用 `requiredPlugins` 强制加载） |
+| 首次访问告示 | `plugins/notice/` |
 | JS 沙盒、工作区工具、网络 | `plugins/js-sandbox/`、`plugins/workspace-tools/`、`plugins/web-fetch/`、`plugins/network.js` |
 | 环境文件管理器和预览处理器 | `plugins/environment-files/`；共享工作区接口在 `plugins/workspace.js`、`js/storage.js` |
 | 共享 Service Worker、同源 URL 路由 | `sw.js`、`js/core/service-worker.js`、`js/core/host.js` |
@@ -55,11 +56,17 @@ Service Worker 路由可用 `python tests/service_worker_smoke.py` 单独验证�
 
 前端预览可用 `python tests/frontend_preview_smoke.py` 验证（本地模拟模型响应和工具调用）。
 
-前端预览自动工作区文件路由可用 `python tests/frontend_preview_auto_route_smoke.py` 验证；历史任务栏自适应宽度可用 `python tests/frontend_preview_history_smoke.py` 验证。
+前端预览自动工作区文件路由（含自动路由的 LLM 提示注入）可用 `python tests/frontend_preview_auto_route_smoke.py` 验证；历史任务栏自适应宽度可用 `python tests/frontend_preview_history_smoke.py` 验证。
 
-JavaScript 沙盒的 JSZip 和 Service Worker 路由可用 `python tests/js_sandbox_features_smoke.py` 验证；工作区搜索与编辑工具可用 `python tests/workspace_tools_smoke.py` 验证。
+JavaScript 沙盒的 JSZip 和 Service Worker 路由可用 `python tests/js_sandbox_features_smoke.py` 验证；工作区读取、列表、搜索与编辑工具可用 `python tests/workspace_tools_smoke.py` 验证。
 
 用户消息转换器可用 `python tests/user_message_transformers_smoke.py` 验证。
+
+首次访问告示可用 `python tests/notice_smoke.py` 验证。
+
+配置中的强制加载插件可用 `python tests/required_plugins_smoke.py` 验证。
+
+流式输出的合并渲染可用 `python tests/stream_buffering_smoke.py` 验证。
 
 终端主题跟随和自定义 CSS 覆盖可用 `python tests/terminal_theme_smoke.py` 验证。
 

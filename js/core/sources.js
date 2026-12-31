@@ -96,11 +96,16 @@ export async function importPlugin(entry, mirror) {
 
 export function parseConfig(value) {
   if (value?.apiVersion !== 1 || !Array.isArray(value.plugins)) throw new Error('配置需要 apiVersion: 1 和 plugins 数组');
-  const plugins = value.plugins.map((entry) => {
+  const parsePlugins = (entries) => entries.map((entry) => {
     const item = typeof entry === 'string' ? { source: entry } : entry;
     if (!item || typeof item.source !== 'string') throw new Error('无效的插件来源');
     return { source: item.source, options: item.options || {} };
   });
+  const plugins = parsePlugins(value.plugins);
+  if (value.requiredPlugins != null && !Array.isArray(value.requiredPlugins)) {
+    throw new Error('requiredPlugins 必须是数组');
+  }
+  const requiredPlugins = parsePlugins(value.requiredPlugins || []);
   const workspace = { id: 'default', env: {}, ...value.workspace,
     network: { enabled: false, origins: [], ...value.workspace?.network } };
   if (!/^[a-zA-Z0-9_-]+$/.test(workspace.id)) throw new Error('无效的工作区 ID');
@@ -166,5 +171,5 @@ export function parseConfig(value) {
     // Tokens are local secrets: presets may define endpoints, but never carry credentials.
     settings.mcpServers = settings.mcpServers.map(({ name, url }) => ({ name: name || '', url: url.trim() }));
   }
-  return { ...value, settings, workspace, plugins };
+  return { ...value, settings, workspace, plugins, requiredPlugins };
 }

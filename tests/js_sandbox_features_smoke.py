@@ -40,6 +40,7 @@ def main():
         channel = os.environ.get('LAPIS_DOIT_BROWSER_CHANNEL', 'msedge')
         browser = pw.chromium.launch(channel=channel or None)
         page = browser.new_page()
+        page.add_init_script("try { localStorage.setItem('lapis-doit_notice_seen_v1', '1') } catch {}")
         page.set_default_timeout(12000)
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))

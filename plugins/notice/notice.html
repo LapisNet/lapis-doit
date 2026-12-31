@@ -1,0 +1,50 @@
+<dialog class="lapis-notice" id="lapis-doit-notice" aria-labelledby="lapis-notice-title">
+  <header class="lapis-notice-header">
+    <div class="lapis-notice-heading">
+      <p class="lapis-notice-eyebrow">公测告示</p>
+      <h2 id="lapis-notice-title">Lapis DoIt</h2>
+    </div>
+    <span class="lapis-notice-tag">使用前请阅读</span>
+  </header>
+  <div class="lapis-notice-body">
+    <section class="lapis-notice-section">
+      <h3>安全说明</h3>
+      <ul>
+        <li>这是纯前端应用：API Key、会话记录和工作区文件保存在当前浏览器本地，清除站点数据或更换域名会丢失。</li>
+        <li>模型可以读写工作区文件、执行 JavaScript 和发起网络请求。处理敏感内容时，请使用「需要审批」并留意每次工具调用。</li>
+        <li>第三方插件和前端预览页面与应用拥有相同的页面权限，请只加载可信来源、只预览可信内容。</li>
+      </ul>
+    </section>
+    <section class="lapis-notice-section">
+      <h3>当前限制与解决方案</h3>
+      <ul>
+        <li><strong>跨域：</strong>模型接口或 MCP 被 CORS 拦截时，可让 AI 使用 <code>corsfix</code> 这类公共代理，或自行部署代理；使用公共代理时请保护好 API Key 等敏感信息。</li>
+        <li><strong>Shell：</strong>目前只提供 JavaScript 沙盒，没有原生 Shell。需要运行命令时，可先让 AI 用 <code>run_js</code> 或工作区工具完成。</li>
+        <li><strong>持久化：</strong>数据保存在浏览器本地，清除站点数据会丢失。可启用 <code>local-files</code> 插件，把工作区同步或导出到本机目录。</li>
+        <li><strong>其他：</strong>前端预览和自动工作区路由需要 HTTPS 或 localhost；文件系统同步依赖 Chromium 的 File System Access API。</li>
+      </ul>
+    </section>
+    <section class="lapis-notice-section">
+      <h3>插件一览</h3>
+      <p>以下插件默认不启用，可在「配置与插件」中开启：</p>
+      <ul>
+        <li><code>terminal</code>：在顶栏打开沙盒终端，可在铺满或小窗模式中运行命令。</li>
+        <li><code>local-files</code>：把工作区同步、导入或导出到本机目录，也适合用来备份。</li>
+        <li><code>claudecode-like-ui</code>：另一套界面主题，可与默认的 NeoLapis 主题切换使用。</li>
+      </ul>
+      <p>其余界面、文件管理器、前端预览、MCP、上下文管理等插件默认启用，可随时在「配置与插件」中调整。</p>
+    </section>
+    <section class="lapis-notice-section">
+      <h3>项目与社区</h3>
+      <ul>
+        <li><strong>Beta / Stable：</strong><a href="https://github.com/LapisNet/lapis-doit" target="_blank" rel="noopener noreferrer">github.com/LapisNet/lapis-doit</a>（欢迎 PR 和 Issue）</li>
+        <li><strong>Alpha：</strong><a href="https://code.lapis-net.top/neolapis/lapis-doit" target="_blank" rel="noopener noreferrer">code.lapis-net.top/neolapis/lapis-doit</a></li>
+        <li><strong>项目官网：</strong><a href="https://doit-doc.lapis-net.top/" target="_blank" rel="noopener noreferrer">doit-doc.lapis-net.top</a></li>
+      </ul>
+      <p class="lapis-notice-community">开发组织：LapisNet　·　QQ 交流群：<strong>822693016</strong></p>
+    </section>
+  </div>
+  <footer class="lapis-notice-footer">
+    <button type="button" class="lapis-notice-close" data-notice-close>我知道了</button>
+  </footer>
+</dialog>

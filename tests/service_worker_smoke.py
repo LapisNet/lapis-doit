@@ -82,6 +82,7 @@ def main():
         base = f'http://127.0.0.1:{server.server_port}'
         browser = pw.chromium.launch(channel='msedge')
         page = browser.new_page()
+        page.add_init_script("try { localStorage.setItem('lapis-doit_notice_seen_v1', '1') } catch {}")
         page.set_default_timeout(8000)
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))

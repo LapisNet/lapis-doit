@@ -16,6 +16,14 @@ NOTES_MD = 'first line\nNeedle2 appears here\nlast line\n'
 DATA_TXT = 'Needle3 hidden\n'
 
 CALLS = {
+    'LIST ROOT': ('list_files', {}),
+    'LIST SRC': ('list_files', {'dir': 'src'}),
+    'READ FULL': ('read_file', {'path': 'src/app.js'}),
+    'READ RANGE': ('read_file', {'path': 'src/app.js', 'start_line': '2', 'end_line': '3'}),
+    'READ FROM': ('read_file', {'path': 'src/app.js', 'start_line': '3'}),
+    'READ TO': ('read_file', {'path': 'src/app.js', 'end_line': '2'}),
+    'READ CLAMP': ('read_file', {'path': 'src/app.js', 'end_line': '99'}),
+    'READ BAD': ('read_file', {'path': 'src/app.js', 'start_line': '99'}),
     'GLOB BRACE': ('glob', {'pattern': 'src/**/*.{js,md}'}),
     'GLOB DIR': ('glob', {'pattern': '*.js', 'dir': 'src/lib'}),
     'GREP REGEX': ('grep', {'pattern': r'needle\d', 'path': 'src', 'glob': '**/*.{js,md}', 'ignore_case': 'true'}),
@@ -40,9 +48,9 @@ def sse(delta):
 def text_of(message):
     content = message.get('content')
     if isinstance(content, str):
-        return content
+        return content.split('\n\n[前端预览自动工作区文件路由]', 1)[0]
     if isinstance(content, list):
-        return '\n'.join(part.get('text', '') for part in content if isinstance(part, dict))
+        return '\n'.join(part.get('text', '') for part in content if isinstance(part, dict)).split('\n\n[前端预览自动工作区文件路由]', 1)[0]
     return ''
 
 
@@ -54,6 +62,7 @@ def main():
         channel = os.environ.get('LAPIS_DOIT_BROWSER_CHANNEL', 'msedge')
         browser = pw.chromium.launch(channel=channel or None)
         page = browser.new_page()
+        page.add_init_script("try { localStorage.setItem('lapis-doit_notice_seen_v1', '1') } catch {}")
         page.set_default_timeout(12000)
         errors = []
         captured = []
@@ -69,12 +78,14 @@ def main():
         page.goto(base)
         expect(field).to_be_enabled()
         seed = (
-            '!await fs.createDirectory("src/lib");'
+            '!await fs.createDirectory("src/lib"); await fs.createDirectory("src/empty");'
             f'await fs.writeFile("src/app.js", {json.dumps(APP_JS)});'
             f'await fs.writeFile("src/lib/util.js", {json.dumps(UTIL_JS)});'
             f'await fs.writeFile("src/notes.md", {json.dumps(NOTES_MD)});'
             f'await fs.writeFile("src/data.txt", {json.dumps(DATA_TXT)});'
             'await fs.writeFile("src/many.txt", Array.from({ length: 205 }, (_, i) => "hit " + i).join("\\n"));'
+            'await fs.writeBytes("src/pixel.png", Uint8Array.of(137, 80, 78, 71, 0, 255));'
+            'await fs.writeFile("root.txt", "root\\n");'
             'console.log("workspace tool files seeded")'
         )
         fill_and_send(seed)
@@ -120,10 +131,35 @@ def main():
 
         assert captured, 'no model requests captured'
         tools = {tool['function']['name']: tool['function'] for tool in captured[0]['tools']}
-        assert {'glob', 'grep', 'edit_file', 'replace_file'} <= set(tools), tools.keys()
+        assert {'read_file', 'list_files', 'glob', 'grep', 'edit_file', 'replace_file'} <= set(tools), tools.keys()
+        read_params = tools['read_file']['parameters']
+        assert read_params['required'] == ['path'], read_params
+        assert {'start_line', 'end_line'} <= set(read_params['properties']), read_params
         edit_params = tools['edit_file']['parameters']
         assert 'line' in edit_params['required'] and 'content' in edit_params['required'], edit_params
         assert 'target' not in edit_params['properties'], edit_params
+
+        root_entries = {entry['path']: entry for entry in json.loads(tool_outputs['LIST ROOT'])}
+        assert root_entries['/workspace/src/empty'] == {'path': '/workspace/src/empty', 'type': 'directory'}, root_entries
+        assert root_entries['/workspace/src/app.js'] == {
+            'path': '/workspace/src/app.js', 'type': 'file',
+            'size': len(APP_JS.encode('utf-8')), 'lines': 4,
+        }, root_entries['/workspace/src/app.js']
+        assert root_entries['/workspace/src/pixel.png'] == {
+            'path': '/workspace/src/pixel.png', 'type': 'file', 'size': 6, 'lines': None,
+        }, root_entries['/workspace/src/pixel.png']
+        assert root_entries['/workspace/src/many.txt']['lines'] == 205, root_entries['/workspace/src/many.txt']
+        assert root_entries['/workspace/root.txt']['lines'] == 1, root_entries['/workspace/root.txt']
+        src_entries = {entry['path'] for entry in json.loads(tool_outputs['LIST SRC'])}
+        assert '/workspace/src/app.js' in src_entries and '/workspace/src/empty' in src_entries, src_entries
+        assert '/workspace/root.txt' not in src_entries, src_entries
+
+        assert tool_outputs['READ FULL'] == APP_JS, repr(tool_outputs['READ FULL'])
+        assert tool_outputs['READ RANGE'] == '// TARGET LINE\nconst b = "Needle1";', repr(tool_outputs['READ RANGE'])
+        assert tool_outputs['READ FROM'] == 'const b = "Needle1";\nTODO one TODO two TODO\n', repr(tool_outputs['READ FROM'])
+        assert tool_outputs['READ TO'] == 'const a = 1;\n// TARGET LINE', repr(tool_outputs['READ TO'])
+        assert tool_outputs['READ CLAMP'] == APP_JS, repr(tool_outputs['READ CLAMP'])
+        assert 'start_line 超出范围' in tool_outputs['READ BAD'], tool_outputs['READ BAD']
 
         brace = tool_outputs['GLOB BRACE']
         assert '/workspace/src/app.js' in brace and '/workspace/src/lib/util.js' in brace and '/workspace/src/notes.md' in brace, brace

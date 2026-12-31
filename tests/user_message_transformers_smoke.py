@@ -57,9 +57,9 @@ def sse(delta):
 def text_of(message):
     content = message.get('content')
     if isinstance(content, str):
-        return content
+        return content.split('\n\n[前端预览自动工作区文件路由]', 1)[0]
     if isinstance(content, list):
-        return '\n'.join(part.get('text', '') for part in content if isinstance(part, dict))
+        return '\n'.join(part.get('text', '') for part in content if isinstance(part, dict)).split('\n\n[前端预览自动工作区文件路由]', 1)[0]
     return ''
 
 
@@ -78,6 +78,7 @@ def main():
         channel = os.environ.get('LAPIS_DOIT_BROWSER_CHANNEL', 'msedge')
         browser = pw.chromium.launch(channel=channel or None)
         page = browser.new_page()
+        page.add_init_script("try { localStorage.setItem('lapis-doit_notice_seen_v1', '1') } catch {}")
         page.set_default_timeout(12000)
         errors = []
         requests = []

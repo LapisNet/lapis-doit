@@ -12,6 +12,8 @@ import {
 
 const TOPBAR_VISIBLE_DEFAULT = 1;
 const TOPBAR_ARROW_THRESHOLD_DEFAULT = 3;
+const STREAM_RENDER_INTERVAL_DEFAULT = 20;
+const STREAM_RENDER_INTERVAL_MAX = 5000;
 const boundedCount = (value, fallback, min, max) => {
   if (value === undefined || value === null || value === '') return fallback;
   const number = Number(value);
@@ -20,6 +22,7 @@ const boundedCount = (value, fallback, min, max) => {
 };
 const topbarVisibleCount = (settings) => boundedCount(settings?.topbarVisibleCount, TOPBAR_VISIBLE_DEFAULT, 1, 20);
 const topbarArrowThreshold = (settings) => boundedCount(settings?.topbarArrowThreshold, TOPBAR_ARROW_THRESHOLD_DEFAULT, 0, 100);
+const streamRenderInterval = (settings) => boundedCount(settings?.streamRenderIntervalMs, STREAM_RENDER_INTERVAL_DEFAULT, 0, STREAM_RENDER_INTERVAL_MAX);
 
 export async function activate(api) {
   api.defaultLayout('./template.html', 'base');
@@ -156,6 +159,15 @@ function markdown(source) {
   };
   const inline = (line) => line
     .replace(/`([^`\n]+)`/g, (_, code) => put(`<code>${code}</code>`))
+    .replace(/!\[([^\]\n]*)\]\(((?:https?:\/\/|\/(?!\/))[^\s)]+)\)/g, (match, alt, url) => {
+      try {
+        const resolved = new URL(url.replace(/&amp;/g, '&'), globalThis.location?.href || 'http://localhost/');
+        if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') return match;
+        return put(`<img class="md-image" style="display:block;max-width:100%;height:auto" src="${escape(resolved.href)}" alt="${alt}" loading="lazy" decoding="async">`);
+      } catch {
+        return match;
+      }
+    })
     .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => put(`<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`))
     .replace(/\*\*\*([^*\n]+)\*\*\*/g, '<strong><em>$1</em></strong>')
     .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
@@ -236,13 +248,19 @@ function markdown(source) {
       const cur = lines[i];
       const curTrim = cur.trim();
       if (!curTrim || codeTokens.has(curTrim) || /^(?:---|\*\*\*|___)\s*$/.test(curTrim)
-        || /^#{1,4}\s+/.test(cur) || /^&gt;(?: |$)/.test(cur)
+        || /^#{1,4}\s+.+$/.test(cur) || /^&gt;(?: |$)/.test(cur)
         || /^\s*[-*+]\s+/.test(cur) || /^\s*\d+\.\s+/.test(cur)
         || (cur.includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1]))) break;
       para.push(inline(cur));
       i++;
     }
     if (para.length) blocks.push(`<p>${para.join('<br>')}</p>`);
+    else if (i < lines.length) {
+      // Unknown line shape (for example a heading marker still being streamed):
+      // render it as text and always advance so a partial frame cannot loop forever.
+      blocks.push(`<p>${inline(lines[i])}</p>`);
+      i++;
+    }
   }
   return restore(blocks.join(''));
 }
@@ -522,8 +540,14 @@ async function mount(api) {
 
   const listen = (element, event, fn) => element?.addEventListener(event, fn, { signal });
   const isNearBottom = () => transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 80;
+  const scrollToBottom = () => {
+    const previous = transcript.style.scrollBehavior;
+    transcript.style.scrollBehavior = 'auto';
+    transcript.scrollTop = transcript.scrollHeight;
+    transcript.style.scrollBehavior = previous;
+  };
   const scroll = (force = false) => {
-    if (force || isNearBottom()) transcript.scrollTop = transcript.scrollHeight;
+    if (force || isNearBottom()) scrollToBottom();
   };
   const updateRetryButtons = () => {
     transcript.querySelectorAll('.is-latest-retry').forEach((node) => node.classList.remove('is-latest-retry'));
@@ -726,6 +750,7 @@ async function mount(api) {
     const mediaBox = el.querySelector('.msg-assistant-media');
 
     const started = performance.now();
+    const renderInterval = streamRenderInterval(api.settings());
     let rawText = '';
     let thinkingValue = '';
     let thinkingStartedAt = null;
@@ -734,8 +759,67 @@ async function mount(api) {
     let userToggled = false;
     let expanded = false;
     let sawDelta = false;
+    let renderedText = '';
+    let textDirty = false;
+    let textTimer = null;
+    let lastTextRender = 0;
+    let pendingTextScroll = false;
+    let thinkingDirty = false;
+    let thinkingTimer = null;
+    let lastThinkingRender = 0;
+    let pendingThinkingScroll = false;
+
+    const flushText = () => {
+      if (textTimer) {
+        clearTimeout(textTimer);
+        textTimer = null;
+      }
+      if (!textDirty) return;
+      textDirty = false;
+      const wasNearBottom = isNearBottom();
+      if (renderedText !== rawText) {
+        renderedText = rawText;
+        body.innerHTML = rawText ? markdown(rawText) : '';
+      }
+      if (pendingTextScroll && !skipScroll && wasNearBottom) scrollToBottom();
+      pendingTextScroll = false;
+      lastTextRender = performance.now();
+    };
+
+    const scheduleTextRender = () => {
+      textDirty = true;
+      if (textTimer) return;
+      const wait = renderInterval - (performance.now() - lastTextRender);
+      if (wait <= 0) flushText();
+      else textTimer = setTimeout(flushText, wait);
+    };
+
+    const flushThinking = () => {
+      if (thinkingTimer) {
+        clearTimeout(thinkingTimer);
+        thinkingTimer = null;
+      }
+      if (!thinkingDirty) return;
+      const shouldScroll = pendingThinkingScroll && !skipScroll && !expanded && !thinkingEnded && isNearBottom();
+      applyThinkingState();
+      if (shouldScroll) scrollToBottom();
+    };
+
+    const scheduleThinkingRender = () => {
+      thinkingDirty = true;
+      if (thinkingTimer) return;
+      const wait = renderInterval - (performance.now() - lastThinkingRender);
+      if (wait <= 0) flushThinking();
+      else thinkingTimer = setTimeout(flushThinking, wait);
+    };
 
     const applyThinkingState = () => {
+      if (thinkingTimer) {
+        clearTimeout(thinkingTimer);
+        thinkingTimer = null;
+      }
+      thinkingDirty = false;
+      pendingThinkingScroll = false;
       thinkingBox.dataset.thinkingState = expanded ? 'expanded' : 'collapsed';
       toggleBtn.setAttribute('aria-expanded', String(expanded));
       chevron.textContent = expanded ? '▾' : '▸';
@@ -756,6 +840,7 @@ async function mount(api) {
         titleEl.textContent = elapsed >= 100 ? `思考中… ${formatDuration(elapsed)}` : '思考中…';
       }
       metaEl.textContent = thinkingValue.length ? `${thinkingValue.length} 字` : '';
+      lastThinkingRender = performance.now();
     };
 
     const endThinking = (durationMs) => {
@@ -824,8 +909,8 @@ async function mount(api) {
         if (thinkingValue && !thinkingEnded) endThinking();
       }
       rawText = value;
-      body.innerHTML = value ? markdown(value) : '';
-      if (!options.skipScroll && !skipScroll) scroll(false);
+      pendingTextScroll = !options.skipScroll && !skipScroll;
+      scheduleTextRender();
     };
 
     const thinking = (text, options = {}) => {
@@ -843,8 +928,9 @@ async function mount(api) {
         thinkingStartedAt = performance.now();
       }
       thinkingBox.classList.remove('hidden');
-      applyThinkingState();
-      if (!expanded && !thinkingEnded && !options.skipScroll && !skipScroll) scroll(false);
+      pendingThinkingScroll = !options.skipScroll && !skipScroll;
+      if (thinkingEnded) applyThinkingState();
+      else scheduleThinkingRender();
     };
 
     updateRetryButtons();
@@ -853,6 +939,7 @@ async function mount(api) {
       thinking,
       delta,
       finish() {
+        flushText();
         spinner.classList.remove('spinning');
         label.textContent = `Agent · ${((performance.now() - started) / 1000).toFixed(1)}s`;
         body.classList.remove('streaming');
@@ -875,6 +962,7 @@ async function mount(api) {
         if (text) delta(text, { skipScroll });
         else if (!calls.length && !imageCount && !reply.thinking) delta('(空回复)', { skipScroll });
         else if (!calls.length && !imageCount && reply.thinking) { rawText = ''; body.innerHTML = ''; }
+        flushText();
         copyBtn.classList.toggle('hidden', !rawText);
         updateRetryButtons();
       },
@@ -1432,6 +1520,7 @@ async function mount(api) {
     if ($('cfg-max-tool-calls')) $('cfg-max-tool-calls').value = s.maxToolCalls ?? 0;
     if ($('cfg-topbar-visible')) $('cfg-topbar-visible').value = topbarVisibleCount(s);
     if ($('cfg-topbar-threshold')) $('cfg-topbar-threshold').value = topbarArrowThreshold(s);
+    if ($('cfg-stream-interval')) $('cfg-stream-interval').value = streamRenderInterval(s);
     if (mcp && $('cfg-mcp-servers')) renderMcpServers(mcp.configured(s));
     if ($('mcp-test-result')) $('mcp-test-result').textContent = '';
     mcpTestId += 1;
@@ -1942,6 +2031,7 @@ async function mount(api) {
     if ($('cfg-max-tool-calls')) patch.maxToolCalls = Number(get('max-tool-calls'));
     if ($('cfg-topbar-visible')) patch.topbarVisibleCount = topbarVisibleCount({ topbarVisibleCount: get('topbar-visible') });
     if ($('cfg-topbar-threshold')) patch.topbarArrowThreshold = topbarArrowThreshold({ topbarArrowThreshold: get('topbar-threshold') });
+    if ($('cfg-stream-interval')) patch.streamRenderIntervalMs = streamRenderInterval({ streamRenderIntervalMs: get('stream-interval') });
     let mcpServers = [];
     if (mcp) {
       try { mcpServers = collectMcpServers(); }

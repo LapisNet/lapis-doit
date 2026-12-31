@@ -219,6 +219,34 @@ export async function activate(api) {
     ui?.bindingsChanged?.();
   };
 
+  api.registerPromptInjector('frontend-preview:auto-route-context', async () => {
+    const settings = api.settings();
+    if (autoBinding) {
+      const route = routeDisplay(autoBinding.route);
+      const directory = directoryDisplay(autoBinding.directory);
+      const href = autoBinding.prefixHref;
+      return [
+        '[前端预览自动工作区文件路由]',
+        '当前状态：已开启。',
+        `${route} 映射到工作区根目录 ${directory}，同源绝对地址为 ${href}。`,
+        `工作区路径 ${directory}/images/example.png 可通过 ${href}images/example.png 访问。`,
+        '要展示工作区图片，可在回答中使用 Markdown 图片语法 ![说明](该绝对URL) 内嵌显示；也可使用 Markdown 链接或调用 preview_open 打开对应工作区路径或路由地址。',
+      ].join('\n');
+    }
+    if (settings.previewAutoRoute) {
+      return [
+        '[前端预览自动工作区文件路由]',
+        '当前状态：设置已开启，但自动路由当前不可用（可能被手动绑定占用、前缀无效，或当前环境不支持 Service Worker）。',
+        '不要假定 /workspace 有可用的自动路由；可调用 preview_list 查看当前实际绑定。',
+      ].join('\n');
+    }
+    return [
+      '[前端预览自动工作区文件路由]',
+      '当前状态：已关闭。不要使用自动工作区文件路由展示或引用工作区文件。',
+      '如用户需要展示工作区文件，请让用户开启“自动创建工作区文件路由”，或先调用 preview_list 查看现有手动绑定。',
+    ].join('\n');
+  }, { position: 'bottom' });
+
   function headerFor(request, fields = {}) {
     const headers = new Headers(fields);
     headers.set('cache-control', 'no-store');
@@ -420,7 +448,7 @@ export async function activate(api) {
       <label>自动路由前缀
         <input type="text" data-fp-auto-route-path placeholder="__/files" spellcheck="false">
       </label>
-      <span role="status" class="status-inline" data-fp-auto-route-status></span>
+      <span role="status" data-fp-auto-route-status></span>
     </fieldset>`,
   });
   await api.addTemplate({ path: './panel.html', selector: '#transcript', position: 'after' });

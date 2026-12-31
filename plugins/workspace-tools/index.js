@@ -86,10 +86,69 @@ export async function activate(api) {
     if (!runtime()) return;
     const shell = runtime().language === 'shell';
     const input = shell ? 'command' : 'code';
+    const countLines = (text) => text ? text.split('\n').length - (text.endsWith('\n') ? 1 : 0) : 0;
+    const readFileTool = async ({ path, start_line, end_line }) => {
+      const text = await runtime().readFile(path);
+      const hasStart = start_line !== undefined && start_line !== null && start_line !== '';
+      const hasEnd = end_line !== undefined && end_line !== null && end_line !== '';
+      if (!hasStart && !hasEnd) return text.slice(0, 16000);
+      const parseLine = (value, name) => {
+        const number = Number(value);
+        if (!Number.isSafeInteger(number) || number < 1) throw new Error(`${name} 必须是从 1 开始的正整数`);
+        return number;
+      };
+      const start = hasStart ? parseLine(start_line, 'start_line') : 1;
+      const end = hasEnd ? parseLine(end_line, 'end_line') : null;
+      if (end !== null && end < start) throw new Error('end_line 必须大于等于 start_line');
+      if (!text) return '';
+      const total = countLines(text);
+      if (start > total) throw new Error(`start_line 超出范围（文件共 ${total} 行）`);
+      const last = end === null ? total : Math.min(end, total);
+      const lines = text.split('\n');
+      if (text.endsWith('\n')) lines.pop();
+      let result = lines.slice(start - 1, last).join('\n');
+      if (text.endsWith('\n') && last === total) result += '\n';
+      return result.slice(0, 16000);
+    };
+    const readLines = async (path, size) => {
+      if (!Number.isFinite(size) || size > workspaceFileLimit(api)) return null;
+      try {
+        const text = new TextDecoder('utf-8', { fatal: true }).decode(await runtime().readBytes(path));
+        if (/[\0-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text)) return null;
+        return countLines(text);
+      } catch { return null; }
+    };
+    const listEntries = async (directory) => {
+      const rows = [];
+      for (const entry of await runtime().listDirectory(directory)) {
+        if (entry.name === '.' || entry.name === '..') continue;
+        const path = `/workspace/${workspaceRelative(entry.path)}`;
+        if (entry.type === 'directory') {
+          rows.push({ path, type: 'directory' });
+          rows.push(...await listEntries(entry.path));
+        } else if (entry.type === 'file') {
+          let size = null;
+          try { size = await runtime().fileSize(path); } catch { /* leave size unavailable */ }
+          rows.push({ path, type: 'file', size, lines: await readLines(path, size) });
+        }
+      }
+      return rows;
+    };
+    const listFilesTool = async ({ dir }) => {
+      const base = workspaceRelative(dir);
+      const entries = await listEntries(base);
+      if (!entries.length) return '(workspace is empty)';
+      entries.sort((a, b) => a.path.localeCompare(b.path));
+      return JSON.stringify(entries);
+    };
     tool(shell ? 'bash' : 'run_js', shell ? 'Run a shell command in Alpine.' : 'Run a JavaScript function body in a browser Worker, NOT Node.js. No Node built-ins, npm, or DOM. Top-level await works. Use injected async fs.readFile(path), fs.writeFile(path, text), fs.listFiles(dir?), fs.deleteFile(path) for text files in /workspace. Load reusable workspace JS files with await require("./helper.js") (async, CommonJS module.exports / exports). Also available: env.NAME, console.log and fetch(url) subject to workspace network settings.',
       { [input]: shell ? 'Shell command' : 'Raw JS function body, e.g. console.log(await fs.readFile("README.md")); do not require fs.' }, async (a, ctx) => result(await runtime().run(a[input], ctx)), true);
-    tool('read_file', 'Read a workspace text file.', { path: 'Path in /workspace' }, async ({ path }) => (await runtime().readFile(path)).slice(0, 16000));
-    tool('list_files', 'List workspace files.', { dir: 'Directory in /workspace' }, async ({ dir }) => (await runtime().listFiles(dir)).join('\n') || '(workspace is empty)', false, []);
+    tool('read_file', 'Read a workspace text file. Optionally return only a 1-based inclusive line range using start_line and end_line. Output is capped at 16000 characters.', {
+      path: 'Path in /workspace',
+      start_line: 'Optional 1-based first line to return (default 1)',
+      end_line: 'Optional 1-based last line to return (inclusive; default end of file)',
+    }, readFileTool, false, ['path']);
+    tool('list_files', 'List workspace files and directories as a JSON array. Each item has path and type ("file" or "directory"); files also include size in bytes and lines (null for binary or oversized files). Optional dir limits results to that directory.', { dir: 'Optional directory in /workspace' }, listFilesTool, false, []);
     tool('glob', 'Find workspace files whose paths match a glob pattern. Supports *, **, ?, [abc], [a-z], {js,ts}; patterns match workspace-relative paths or paths relative to dir, e.g. "**/*.js" or "src/**/*.{ts,tsx}".',
       { pattern: 'Glob pattern, e.g. **/*.js', dir: 'Optional directory in /workspace to search within' },
       async ({ pattern, dir }) => {

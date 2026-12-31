@@ -497,6 +497,7 @@ export function estimateMessageTokens(message) {
   } else if (Array.isArray(message.content)) {
     for (const part of message.content) total += estimatePartTokens(part);
   }
+  if (typeof message.thinking === 'string') total += textTokens(message.thinking);
   if (Array.isArray(message.tool_calls)) {
     for (const call of message.tool_calls) {
       total += 4 + textTokens(call?.function?.name || '') + textTokens(call?.function?.arguments || '');

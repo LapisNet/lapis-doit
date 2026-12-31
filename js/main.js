@@ -48,7 +48,7 @@ const manager = {
       return change({ ...current, extras: [...new Set([...current.extras, url])], disabled: current.disabled.filter((id) => id !== manifest?.id) }, [url]);
     }
     if (kind === 'plugin' && action === 'unload') {
-      if (source === 'base-ui') throw new Error('base-ui 为必需插件，不能停用');
+      if (active.required.has(source)) throw new Error(`${source} 为当前配置的必需插件，不能停用`);
       const record = active.records.get(source);
       if (!record) throw new Error(`没有启用插件：${source}`);
       return change({ ...current, disabled: [...current.disabled, source] });
@@ -138,7 +138,7 @@ function renderPlugins() {
     toggle.setAttribute('role', 'switch');
     toggle.setAttribute('aria-label', id);
     toggle.checked = active.records.has(id);
-    if (id === 'base-ui') {
+    if (active.required.has(id)) {
       toggle.disabled = true;
       meta.textContent += ' · 必需';
     }
@@ -169,7 +169,12 @@ async function change(next, preferred = []) {
   let staged;
   try {
     staged = await host.stage(next, preferred);
-    next = { ...next, approved: staged.approved, runtime: staged.runtime };
+    next = {
+      ...next,
+      approved: staged.approved,
+      runtime: staged.runtime,
+      disabled: (next.disabled || []).filter((id) => !staged.required.has(id)),
+    };
     localStorage.setItem(STATE, JSON.stringify(next));
     active?.dispose();
     staged.commit();
@@ -289,7 +294,7 @@ try {
   let saved;
   try { saved = JSON.parse(localStorage.getItem(STATE)); } catch { /* recover with defaults */ }
   try {
-    if (saved) saved.disabled = (saved.disabled || []).filter((id) => id !== 'base-ui')
+    if (saved) saved.disabled = (saved.disabled || [])
       .map((id) => id === 'classic-ui' ? 'claudecode-like-ui' : id);
     await change(saved || defaultState());
   }

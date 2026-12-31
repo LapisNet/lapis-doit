@@ -21,6 +21,7 @@ def main():
         base = f'http://127.0.0.1:{server.server_port}'
         browser = pw.chromium.launch(channel='msedge')
         page = browser.new_page(viewport={'width': 1600, 'height': 900})
+        page.add_init_script("try { localStorage.setItem('lapis-doit_notice_seen_v1', '1') } catch {}")
         page.set_default_timeout(10000)
         page.emulate_media(reduced_motion='reduce')
         page.on('dialog', lambda dialog: dialog.accept())

@@ -29,7 +29,7 @@ def sse_delta(delta):
 def last_plain_user_text(messages):
     for message in reversed(messages):
         if message.get('role') == 'user' and isinstance(message.get('content'), str):
-            return message['content']
+            return message['content'].split('\n\n[前端预览自动工作区文件路由]', 1)[0]
     return ''
 
 
@@ -106,6 +106,7 @@ def main():
         base = f'http://127.0.0.1:{server.server_port}'
         browser = pw.chromium.launch(channel='msedge')
         page = browser.new_page()
+        page.add_init_script("try { localStorage.setItem('lapis-doit_notice_seen_v1', '1') } catch {}")
         page.set_default_timeout(12000)
         page.on('dialog', lambda dialog: dialog.accept())
         errors = []

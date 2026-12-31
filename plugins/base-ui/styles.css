@@ -757,6 +757,16 @@ html, body {
   color: var(--accent);
 }
 
+.msg-body img.md-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 10px 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-panel);
+}
+
 .code-block {
   margin: 10px 0;
   background: var(--bg-code);

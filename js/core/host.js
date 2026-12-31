@@ -23,9 +23,9 @@ export class PluginHost {
     const runtimeOwners = new Map();
     const inventory = new Map();
     const disabled = new Set(state.disabled || []);
-    disabled.delete('base-ui');
+    const required = new Set();
     const approved = new Set(state.approved || []);
-    const visit = async (source, base, chain = [], options = {}, explicit = false) => {
+    const visit = async (source, base, chain = [], options = {}, explicit = false, requiredPlugin = false) => {
       const url = this.resolve(source, 'plugin', base);
       if (chain.includes(url)) throw new Error(`插件依赖循环：${[...chain, url].join(' → ')}`);
       const previous = [...records.values()].find((record) => record.url === url);
@@ -41,11 +41,12 @@ export class PluginHost {
         throw new Error(`无效的插件清单：${url}`);
       }
       inventory.set(manifest.id, { manifest, url });
-      if (disabled.has(manifest.id)) {
+      if (requiredPlugin) required.add(manifest.id);
+      if (disabled.has(manifest.id) && !requiredPlugin) {
         if (chain.length) throw new Error(`无法停用 ${manifest.id}：还有插件依赖它`);
         return;
       }
-      for (const dep of manifest.dependencies || []) await visit(dep, url, [...chain, url]);
+      for (const dep of manifest.dependencies || []) await visit(dep, url, [...chain, url], {}, false, requiredPlugin);
       if (records.has(manifest.id)) throw new Error(`插件 ID 冲突：${manifest.id}`);
       const entry = httpUrl(manifest.entry, url).href;
       const trustKey = JSON.stringify([url, entry, manifest.version]);
@@ -55,7 +56,7 @@ export class PluginHost {
       }
       records.set(manifest.id, { manifest, url, entry, options });
     };
-    await visit('base-ui', this.catalogUrl);
+    for (const item of config.requiredPlugins) await visit(item.source, configUrl, [], item.options, true, true);
     for (const item of config.plugins) await visit(item.source, configUrl, [], item.options, true);
     for (const source of state.extras || []) await visit(source, this.catalogUrl);
 
@@ -427,7 +428,7 @@ export class PluginHost {
       }
       for (const run of ready) await run(root);
       return {
-        records, inventory, approved: [...approved], agent, dispose, notify,
+        records, inventory, approved: [...approved], required, agent, dispose, notify,
         runtime: config.runtime, runtimes: registries.runtimes,
         commit: () => {
           this.shell.replaceChildren(root);

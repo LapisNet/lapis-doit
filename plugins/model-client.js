@@ -546,9 +546,15 @@ function toOpenAIMessages(messages) {
       continue;
     }
     flushToolMedia();
-    if (m.role === 'assistant' && m.tool_calls?.length) {
-      const encoded = m.content ? encodeOpenAIContent(m.content) : null;
-      out.push({ role: 'assistant', content: encoded || null, tool_calls: m.tool_calls });
+    if (m.role === 'assistant') {
+      const entry = m.tool_calls?.length
+        ? { role: 'assistant', content: (m.content ? encodeOpenAIContent(m.content) : null) || null, tool_calls: m.tool_calls }
+        : { role: 'assistant', content: encodeOpenAIContent(m.content) };
+      // Thinking models (DeepSeek, Agnes, etc.) treat previous reasoning as part
+      // of the prefix when tools are enabled. Replaying it preserves the model's
+      // reasoning chain and lets provider-side prefix caches hit.
+      if (typeof m.thinking === 'string' && m.thinking) entry.reasoning_content = m.thinking;
+      out.push(entry);
     } else {
       out.push({ role: m.role, content: encodeOpenAIContent(m.content) });
     }
