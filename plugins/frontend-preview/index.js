@@ -125,7 +125,7 @@ export async function activate(api) {
   function persist() {
     try {
       localStorage.setItem(storageKey, JSON.stringify({
-        bindings: Object.fromEntries([...bindings.values()].map((binding) => [binding.route, binding.directory])),
+        bindings: Object.fromEntries([...bindings.values()].filter((binding) => !binding.auto).map((binding) => [binding.route, binding.directory])),
         history,
         lastTarget,
       }));
@@ -154,6 +154,7 @@ export async function activate(api) {
       prefixHref: url.href,
       prefixPath: url.pathname,
       directory,
+      auto: false,
       unregister: null,
     };
     binding.unregister = api.serviceWorker.register(`frontend-preview:${relative}`, {
@@ -164,6 +165,59 @@ export async function activate(api) {
     bindings.set(relative, binding);
     return binding;
   }
+
+  let autoBinding = null;
+  let autoBindingKey = '';
+  let autoBindingError = '';
+  const clearAutoBinding = () => {
+    if (!autoBinding) return;
+    const binding = autoBinding;
+    autoBinding = null;
+    autoBindingKey = '';
+    try { binding.unregister?.(); } catch { /* ignore cleanup errors */ }
+    if (bindings.get(binding.route) === binding) bindings.delete(binding.route);
+  };
+  const syncAutoRoute = () => {
+    const settings = api.settings();
+    const enabled = Boolean(settings.previewAutoRoute);
+    const rawPath = typeof settings.previewAutoRoutePath === 'string' && settings.previewAutoRoutePath.trim()
+      ? settings.previewAutoRoutePath.trim() : '__/files';
+    const key = enabled ? rawPath : '';
+    if (autoBinding && autoBindingKey === key) return;
+    clearAutoBinding();
+    autoBindingError = '';
+    if (!enabled) {
+      ui?.bindingsChanged?.();
+      return;
+    }
+    if (!api.serviceWorker.supported) {
+      autoBindingError = '需要 HTTPS 或 localhost 才能自动创建 Service Worker 路由';
+      ui?.bindingsChanged?.();
+      return;
+    }
+    let relative;
+    try {
+      relative = normalizeRouteValue(rawPath);
+    } catch (error) {
+      autoBindingError = error?.message || String(error);
+      ui?.bindingsChanged?.();
+      return;
+    }
+    if (bindings.has(relative)) {
+      autoBindingError = `路由 ${routeDisplay(relative)} 已被其他预览绑定占用`;
+      ui?.bindingsChanged?.();
+      return;
+    }
+    try {
+      const binding = createBinding(relative, '');
+      binding.auto = true;
+      autoBinding = binding;
+      autoBindingKey = key;
+    } catch (error) {
+      autoBindingError = error?.message || String(error);
+    }
+    ui?.bindingsChanged?.();
+  };
 
   function headerFor(request, fields = {}) {
     const headers = new Headers(fields);
@@ -284,6 +338,7 @@ export async function activate(api) {
     try { await store.listDirectory(directory || ''); }
     catch { throw new Error(`预览目录不存在或不是目录：${directoryDisplay(directory)}`); }
     const existing = bindings.get(relative);
+    if (existing?.auto) throw new Error(`路由 ${routeDisplay(relative)} 由自动工作区文件路由设置占用，请修改设置或换用其他路由`);
     const previousDirectory = existing?.directory;
     const binding = existing || createBinding(relative, directory);
     binding.directory = directory;
@@ -308,6 +363,7 @@ export async function activate(api) {
     const relative = normalizeRouteValue(routeInput);
     const binding = bindings.get(relative);
     if (!binding) throw new Error(`没有绑定预览路由：${routeDisplay(relative)}`);
+    if (binding.auto) throw new Error(`路由 ${routeDisplay(relative)} 由自动工作区文件路由设置管理，请在设置中关闭`);
     binding.unregister?.();
     bindings.delete(relative);
     history = history.filter((entry) => !entry.url.startsWith(binding.prefixHref));
@@ -348,6 +404,7 @@ export async function activate(api) {
     }
   }
   if (saved?.bindings) persist();
+  syncAutoRoute();
 
   await api.addStyle('./styles.css');
   await api.addTemplate({
@@ -359,6 +416,11 @@ export async function activate(api) {
     html: `<fieldset>
       <legend>前端预览</legend>
       <label class="checkbox-row"><input type="checkbox" data-fp-hide-history>隐藏 URL 历史记录栏</label>
+      <label class="checkbox-row"><input type="checkbox" data-fp-auto-route>自动创建工作区文件路由</label>
+      <label>自动路由前缀
+        <input type="text" data-fp-auto-route-path placeholder="__/files" spellcheck="false">
+      </label>
+      <span role="status" class="status-inline" data-fp-auto-route-status></span>
     </fieldset>`,
   });
   await api.addTemplate({ path: './panel.html', selector: '#transcript', position: 'after' });
@@ -474,6 +536,9 @@ export async function activate(api) {
     const taskList = $('[data-fp-task-list]');
     const taskDetail = $('[data-fp-task-detail]');
     const hideHistoryToggle = $('[data-fp-hide-history]');
+    const autoRouteToggle = $('[data-fp-auto-route]');
+    const autoRoutePath = $('[data-fp-auto-route-path]');
+    const autoRouteStatus = $('[data-fp-auto-route-status]');
     const header = panel?.querySelector('header');
     if (!panel || !toggle || !chat || !composer || !status || !empty || !errorPane || !errorReason || !stage || !form || !address || !modeButton || !sizeSelect || !header || !tasks || !taskList || !taskDetail) return;
 
@@ -504,6 +569,17 @@ export async function activate(api) {
       return WINDOW_SIZES.has(value) ? value : 'default';
     };
     const syncHistorySetting = () => { if (hideHistoryToggle) hideHistoryToggle.checked = historyHidden(); };
+    const syncAutoRouteSetting = () => {
+      const settings = api.settings();
+      if (autoRouteToggle) autoRouteToggle.checked = Boolean(settings.previewAutoRoute);
+      if (autoRoutePath) {
+        const value = typeof settings.previewAutoRoutePath === 'string' && settings.previewAutoRoutePath.trim()
+          ? settings.previewAutoRoutePath.trim() : '__/files';
+        if (document.activeElement !== autoRoutePath) autoRoutePath.value = value;
+        autoRoutePath.disabled = !settings.previewAutoRoute;
+      }
+      if (autoRouteStatus) autoRouteStatus.textContent = autoBindingError || (autoBinding ? `已启用：${routeDisplay(autoBinding.route)} → /workspace` : '');
+    };
     const docked = () => !previewFloating();
     const setAddress = (url) => {
       if (document.activeElement !== address) address.value = formatPreviewLocation(url);
@@ -1003,6 +1079,7 @@ export async function activate(api) {
       },
       bindingsChanged() {
         refreshBindingsHint();
+        syncAutoRouteSetting();
         renderHistoryTasks();
         refreshStatus();
       },
@@ -1040,8 +1117,21 @@ export async function activate(api) {
         api.updateSettings({ previewHistoryHidden: hideHistoryToggle.checked });
       });
     }
+    if (autoRouteToggle) {
+      on(autoRouteToggle, 'change', () => {
+        api.updateSettings({ previewAutoRoute: autoRouteToggle.checked });
+      });
+    }
+    if (autoRoutePath) {
+      on(autoRoutePath, 'change', () => {
+        api.updateSettings({ previewAutoRoutePath: autoRoutePath.value.trim() || '__/files' });
+      });
+    }
     api.on('settings', () => {
+      syncAutoRoute();
       syncHistorySetting();
+      syncAutoRouteSetting();
+      refreshBindingsHint();
       renderHistoryTasks();
       layout();
     });
@@ -1050,6 +1140,7 @@ export async function activate(api) {
     historyResizeObserver.observe(taskList);
     api.cleanup(() => historyResizeObserver.disconnect());
     syncHistorySetting();
+    syncAutoRouteSetting();
     refreshBindingsHint();
     refreshStatus();
     renderHistoryTasks();

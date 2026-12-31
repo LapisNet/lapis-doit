@@ -1,6 +1,7 @@
 const workerSource = String.raw`
 const send = self.postMessage.bind(self);
 const pending = new Map();
+const routes = new Map();
 let next = 0;
 function rpc(op, ...args) {
   return new Promise((resolve, reject) => {
@@ -9,11 +10,61 @@ function rpc(op, ...args) {
     send({ kind: 'rpc', id, op, args });
   });
 }
+async function serializeResponse(response) {
+  let body = null;
+  if (response.body) {
+    const buffer = await response.arrayBuffer();
+    if (buffer.byteLength) body = buffer;
+  }
+  return { status: response.status, statusText: response.statusText, headers: [...response.headers], body };
+}
+async function handleRoute(data) {
+  const id = data.id;
+  const route = routes.get(data.name);
+  if (!route) {
+    send({ kind: 'routeResponse', id, matched: false });
+    return;
+  }
+  try {
+    const info = data.request || {};
+    const init = { method: info.method || 'GET', headers: info.headers || [] };
+    if (info.body && init.method !== 'GET' && init.method !== 'HEAD') init.body = info.body;
+    const request = new Request(info.url, init);
+    const result = await route.fetch(request, {
+      route: data.name,
+      destination: info.destination,
+      mode: info.mode,
+      redirect: info.redirect,
+      referrer: info.referrer,
+      integrity: info.integrity,
+    });
+    if (result == null) {
+      send({ kind: 'routeResponse', id, matched: false });
+      return;
+    }
+    let response = result;
+    if (!(response instanceof Response)) {
+      if (typeof response !== 'object' || Array.isArray(response)) {
+        throw new TypeError('路由 fetch 必须返回 Response 或 { status, headers, body }，或者返回 null 跳过');
+      }
+      response = new Response(response.body ?? null, response);
+    }
+    if (response.status === 0) throw new TypeError('路由返回了不可用的 Response');
+    const serialized = await serializeResponse(response);
+    send({ kind: 'routeResponse', id, matched: true, response: serialized });
+  } catch (error) {
+    send({ kind: 'routeResponse', id, error: { message: String(error?.message || error), stack: String(error?.stack || '') } });
+  }
+}
 self.onmessage = async ({data}) => {
   if (data.kind === 'response') {
     const call = pending.get(data.id);
     pending.delete(data.id);
     if (call) data.error ? call.reject(new Error(data.error)) : call.resolve(data.value);
+    return;
+  }
+  if (data.kind === 'route') {
+    void handleRoute(data);
     return;
   }
   if (data.kind !== 'run') return;
@@ -27,6 +78,50 @@ self.onmessage = async ({data}) => {
     const line = values.map(v => typeof v === 'string' ? v : JSON.stringify(v) ?? String(v)).join(' ').slice(0, 16000 - size);
     lines.push(line);
     size += line.length + 1;
+  };
+  const logger = { log, info: log, warn: log, error: log };
+  let JSZipClass = null;
+  const ensureJSZip = async () => {
+    if (JSZipClass) return JSZipClass;
+    const source = await rpc('jszip:source');
+    const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+    try {
+      const module = await import(url);
+      JSZipClass = module.default || module;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+    return JSZipClass;
+  };
+  const serviceWorker = {
+    supported: Boolean(data.serviceWorkerSupported),
+    ready: () => rpc('sw:ready'),
+    async register(name, spec) {
+      if (typeof name !== 'string' || !name.trim()) throw new Error('无效的 Service Worker 路由名称');
+      const routeName = name.trim();
+      if (!spec || typeof spec !== 'object' || typeof spec.prefix !== 'string' || !spec.prefix.trim()) throw new Error('Service Worker 路由需要 { prefix, fetch }');
+      if (typeof spec.fetch !== 'function') throw new Error('Service Worker 路由需要 fetch(request) 函数');
+      if (spec.priority !== undefined && (typeof spec.priority !== 'number' || !Number.isFinite(spec.priority))) throw new Error('priority 必须是有限数字');
+      if (routes.has(routeName)) throw new Error('重复的 Service Worker 路由：' + routeName);
+      routes.set(routeName, { prefix: spec.prefix.trim(), fetch: spec.fetch });
+      try {
+        await rpc('sw:register', routeName, { prefix: spec.prefix.trim(), priority: spec.priority ?? 0 });
+      } catch (error) {
+        routes.delete(routeName);
+        throw error;
+      }
+      return async () => {
+        if (!routes.has(routeName)) return;
+        routes.delete(routeName);
+        await rpc('sw:unregister', routeName);
+      };
+    },
+    async unregister(name) {
+      if (typeof name !== 'string' || !name.trim()) return;
+      const key = name.trim();
+      if (!routes.delete(key)) return;
+      await rpc('sw:unregister', key);
+    },
   };
   const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
   const moduleRecords = new Map();
@@ -56,6 +151,10 @@ self.onmessage = async ({data}) => {
   function isMissingModuleError(error) {
     return error?.name === 'NotFoundError' || /not found|不存在/i.test(String(error?.message || ''));
   }
+  const loadRequire = (specifier, parentPath) => {
+    if (typeof specifier === 'string' && specifier.trim().toLowerCase() === 'jszip') return ensureJSZip();
+    return loadModule(specifier, parentPath);
+  };
   async function loadModule(specifier, parentPath) {
     const path = resolveModulePath(specifier, parentPath);
     const base = path.split('/').pop();
@@ -82,22 +181,24 @@ self.onmessage = async ({data}) => {
     if (!found) throw new Error('找不到模块：' + specifier + (lastError ? '（' + lastError.message + '）' : ''));
     const record = { module: { exports: {} }, ready: false, loading: null };
     moduleRecords.set(found, record);
-    const moduleRequire = (nextSpecifier) => loadModule(nextSpecifier, found);
+    const moduleRequire = (nextSpecifier) => loadRequire(nextSpecifier, found);
     record.loading = (async () => {
-      const fn = new AsyncFunction('module', 'exports', 'require', 'fs', 'env', 'fetch', 'console', '"use strict";\n' + source + '\n//# sourceURL=lapis-doit-workspace/' + found);
-      await fn(record.module, record.module.exports, moduleRequire, fs, env, fetch, { log, info: log, warn: log, error: log });
+      const JSZip = /\bJSZip\b/.test(source) ? await ensureJSZip() : null;
+      const fn = new AsyncFunction('module', 'exports', 'require', 'fs', 'env', 'fetch', 'console', 'JSZip', 'serviceWorker', 'sw', '"use strict";\n' + source + '\n//# sourceURL=lapis-doit-workspace/' + found);
+      await fn(record.module, record.module.exports, moduleRequire, fs, env, fetch, logger, JSZip, serviceWorker, serviceWorker);
       record.ready = true;
       return record.module.exports;
     })();
     try { return await record.loading; }
     catch (error) { moduleRecords.delete(found); throw error; }
   }
-  const requireFromRoot = (specifier) => loadModule(specifier, '');
+  const requireFromRoot = (specifier) => loadRequire(specifier, '');
   try {
-    const value = await new AsyncFunction('fs', 'env', 'fetch', 'require', 'console', '"use strict";\n' + data.code)(fs, env, fetch, requireFromRoot, {log, info: log, warn: log, error: log});
+    const JSZip = /\bJSZip\b/.test(data.code) ? await ensureJSZip() : null;
+    const value = await new AsyncFunction('fs', 'env', 'fetch', 'require', 'console', 'JSZip', 'serviceWorker', 'sw', '"use strict";\n' + data.code)(fs, env, fetch, requireFromRoot, logger, JSZip, serviceWorker, serviceWorker);
     if (value !== undefined) log(value);
-    send({kind: 'done', stdout: lines.join('\n'), stderr: '', exitCode: 0});
-  } catch (e) { send({kind: 'done', stdout: lines.join('\n'), stderr: String(e?.message ?? e).slice(0, 4000), exitCode: 1}); }
+    send({kind:'done', stdout: lines.join('\n'), stderr: '', exitCode: 0, keepAlive: routes.size > 0});
+  } catch (e) { send({kind:'done', stdout: lines.join('\n'), stderr: String(e?.message ?? e).slice(0, 4000), exitCode: 1}); }
 };
 send({ kind: 'ready' });`;
 
@@ -111,7 +212,7 @@ function connect(event) {
     const worker = new Worker(url);
     worker.onmessage = ({ data }) => {
       if (data?.kind === 'ready') URL.revokeObjectURL(url);
-      if (data?.kind === 'done') worker.terminate();
+      if (data?.kind === 'done' && !data.keepAlive) worker.terminate();
       port.postMessage(data);
     };
     worker.onerror = (error) => {

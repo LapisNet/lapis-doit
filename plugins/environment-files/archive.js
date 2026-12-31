@@ -1,13 +1,9 @@
-const JSZIP = 'https://esm.sh/jszip@3.10.1?bundle';
+import { loadJSZip } from '../jszip.js';
+
 export const FILE_LIMIT = 5000;
 const BYTE_LIMIT = 64 * 1024 * 1024;
 const absolute = (path) => `/workspace/${path}`;
 const parent = (path) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
-
-async function loadZip() {
-  const module = await import(JSZIP);
-  return module.default || module;
-}
 
 function checkPath(path) {
   if (!path || /[\\\0]|^[a-z]:/i.test(path) || path.split('/').some((part) => !part || part === '.' || part === '..')) {
@@ -37,7 +33,7 @@ function checkSize(bytes) {
 }
 
 export async function createZip(fs, source, destination, directory, signal) {
-  const Zip = await loadZip();
+  const Zip = await loadJSZip();
   const zip = new Zip();
   let count = 0, total = 0, entries = 0;
   const add = async (path, name, isDir) => {
@@ -100,7 +96,7 @@ function inflate(entry, budget, signal) {
 async function extractZip(fs, source, destination, signal) {
   // Allow room for DEFLATE overhead and the central directory.
   if (await fs.fileSize(absolute(source)) > BYTE_LIMIT + 8 * 1024 * 1024) throw new Error('ZIP 文件超过 72 MiB 限制');
-  const Zip = await loadZip();
+  const Zip = await loadJSZip();
   const zip = await Zip.loadAsync(await fs.readBytes(absolute(source)));
   const entries = Object.values(zip.files);
   if (entries.length > FILE_LIMIT) throw new Error(`ZIP 最多支持 ${FILE_LIMIT} 项`);

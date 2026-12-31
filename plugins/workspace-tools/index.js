@@ -8,9 +8,72 @@ export async function activate(api) {
       type: 'object', required, properties: Object.fromEntries(Object.entries(fields).map(([key, description]) => [key, { type: 'string', description }])),
     } } }, run, approval,
   });
+  const truthy = (value) => value === true || /^(?:1|true|yes|on)$/i.test(String(value ?? '').trim());
+  const workspaceRelative = (value) => {
+    if (typeof value !== 'string') return '';
+    let path = value.trim().replace(/\\/g, '/');
+    if (!path || ['.', '/', '/workspace', '/workspace/'].includes(path)) return '';
+    if (path.startsWith('/workspace/')) path = path.slice('/workspace/'.length);
+    else path = path.replace(/^\/+/, '');
+    path = path.replace(/\/+$/, '');
+    if (!path || path.split('/').some((part) => !part || part === '.' || part === '..')) {
+      throw new Error(`无效的工作区路径：${value}`);
+    }
+    return path;
+  };
+  const globSource = (glob) => {
+    let source = '';
+    for (let i = 0; i < glob.length; i++) {
+      const char = glob[i];
+      if (char === '*') {
+        if (glob[i + 1] === '*') {
+          i++;
+          if (glob[i + 1] === '/') { i++; source += '(?:.*/)?'; }
+          else source += '.*';
+        } else source += '[^/]*';
+      } else if (char === '?') source += '[^/]';
+      else if (char === '[') {
+        let index = i + 1;
+        let negate = false;
+        if (glob[index] === '!' || glob[index] === '^') { negate = true; index++; }
+        let body = '';
+        let closed = false;
+        for (; index < glob.length; index++) {
+          const item = glob[index];
+          if (item === ']' && body) { closed = true; break; }
+          body += item === '\\' ? '\\\\' : item;
+        }
+        if (closed) { source += `[${negate ? '^' : ''}${body}]`; i = index; }
+        else source += '\\[';
+      } else if (char === '{') {
+        let depth = 1;
+        let index = i + 1;
+        let part = '';
+        const parts = [];
+        for (; index < glob.length; index++) {
+          const item = glob[index];
+          if (item === '{') depth++;
+          else if (item === '}') { depth--; if (!depth) { parts.push(part); break; } }
+          if (item === ',' && depth === 1) { parts.push(part); part = ''; }
+          else part += item;
+        }
+        if (depth === 0) { source += `(?:${parts.map(globSource).join('|')})`; i = index; }
+        else source += '\\{';
+      } else source += char.replace(/[.+^$()|\\]/g, '\\$&');
+    }
+    return source;
+  };
+  const globRegExp = (pattern) => {
+    if (typeof pattern !== 'string') throw new Error('请提供非空的 glob 模式');
+    const normalized = workspaceRelative(pattern.trim().replace(/^(?:\.\/)+/, ''));
+    if (!normalized) throw new Error('请提供非空的 glob 模式');
+    if (normalized.split('/').some((part) => part === '..')) throw new Error(`无效的 glob 模式：${pattern}`);
+    return new RegExp(`^${globSource(normalized)}$`);
+  };
+  const MAX_SEARCH_RESULTS = 200;
   await api.addTemplate({ slot: 'settings', html: `<fieldset data-workspace-settings>
     <legend>工作区</legend>
-    <label><span>单个文本文件写入上限（MiB，默认 2；影响 write_file / append_file / insert_file / edit_file 与 run_js fs.writeFile）</span>
+    <label><span>单个文本文件写入上限（MiB，默认 2；影响 write_file / append_file / insert_file / edit_file / replace_file 与 run_js fs.writeFile）</span>
       <input type="number" data-workspace-max-file-mib min="0.001" step="0.001" placeholder="2">
     </label>
     <div class="row-actions">
@@ -27,6 +90,65 @@ export async function activate(api) {
       { [input]: shell ? 'Shell command' : 'Raw JS function body, e.g. console.log(await fs.readFile("README.md")); do not require fs.' }, async (a, ctx) => result(await runtime().run(a[input], ctx)), true);
     tool('read_file', 'Read a workspace text file.', { path: 'Path in /workspace' }, async ({ path }) => (await runtime().readFile(path)).slice(0, 16000));
     tool('list_files', 'List workspace files.', { dir: 'Directory in /workspace' }, async ({ dir }) => (await runtime().listFiles(dir)).join('\n') || '(workspace is empty)', false, []);
+    tool('glob', 'Find workspace files whose paths match a glob pattern. Supports *, **, ?, [abc], [a-z], {js,ts}; patterns match workspace-relative paths or paths relative to dir, e.g. "**/*.js" or "src/**/*.{ts,tsx}".',
+      { pattern: 'Glob pattern, e.g. **/*.js', dir: 'Optional directory in /workspace to search within' },
+      async ({ pattern, dir }) => {
+        const base = workspaceRelative(dir);
+        const matcher = globRegExp(pattern);
+        const files = await runtime().listFiles(base || undefined);
+        const matches = [];
+        for (const file of files) {
+          const relative = workspaceRelative(file);
+          const withinBase = base && (relative === base || relative.startsWith(`${base}/`))
+            ? (relative === base ? '' : relative.slice(base.length + 1)) : relative;
+          if (!matcher.test(relative) && !matcher.test(withinBase)) continue;
+          matches.push(file);
+          if (matches.length > 1000) break;
+        }
+        if (!matches.length) return '(no matches)';
+        const truncated = matches.length > 1000;
+        if (truncated) matches.length = 1000;
+        matches.sort();
+        return matches.join('\n') + (truncated ? '\n... (results truncated)' : '');
+      }, false, ['pattern']);
+    tool('grep', 'Search workspace text files by content and return matching lines with file paths and 1-based line numbers. pattern is a JavaScript regular expression unless literal is true. Supports optional path (file or directory), glob file filter, and ignore_case.',
+      { pattern: 'Text or regular expression to search for', path: 'Optional workspace file or directory (default workspace root)', glob: 'Optional glob filter for workspace-relative file paths, e.g. **/*.js', literal: 'Set to true to match literal text instead of a regular expression', ignore_case: 'Set to true for case-insensitive matching' },
+      async ({ pattern, path, glob, literal, ignore_case }) => {
+        if (typeof pattern !== 'string' || !pattern) throw new Error('请提供非空的搜索内容');
+        const base = workspaceRelative(path);
+        const filter = glob ? globRegExp(glob) : null;
+        let matcher;
+        try {
+          matcher = new RegExp(literal ? pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : pattern, truthy(ignore_case) ? 'i' : '');
+        } catch (error) {
+          throw new Error(`无效的搜索正则表达式：${error.message}`);
+        }
+        const files = (await runtime().listFiles()).filter((file) => {
+          const relative = workspaceRelative(file);
+          if (base && relative !== base && !relative.startsWith(`${base}/`)) return false;
+          if (filter && !filter.test(relative)) return false;
+          return true;
+        });
+        const results = [];
+        let truncated = false;
+        for (const file of files.sort()) {
+          let text;
+          try { text = await runtime().readFile(file); }
+          catch { continue; }
+          if (text.slice(0, 4096).includes('\0')) continue;
+          const lines = text.split(/\r?\n/);
+          for (let index = 0; index < lines.length; index++) {
+            matcher.lastIndex = 0;
+            if (!matcher.test(lines[index])) continue;
+            const line = lines[index].length > 500 ? `${lines[index].slice(0, 500)}…` : lines[index];
+            results.push(`${file}:${index + 1}: ${line}`);
+            if (results.length >= MAX_SEARCH_RESULTS) { truncated = true; break; }
+          }
+          if (truncated) break;
+        }
+        if (!results.length) return '(no matches)';
+        return results.join('\n') + (truncated ? `\n... (results truncated to ${MAX_SEARCH_RESULTS} matches)` : '');
+      }, false, ['pattern']);
     tool('write_file', 'Write a workspace text file, replacing existing content. For large files, write a first chunk then use append_file for subsequent chunks.', { path: 'Path in /workspace', content: 'Full text' }, async ({ path, content }) => `Wrote ${await runtime().writeFile(path, content)}`, true);
     tool('append_file', 'Append text to the end of a workspace text file. Creates the file if it does not exist. Use this for writing large files in chunks.', { path: 'Path in /workspace', content: 'Text to append' }, async ({ path, content }) => {
       if (typeof content !== 'string') throw new Error('content 必须是字符串');
@@ -69,12 +191,49 @@ export async function activate(api) {
       await runtime().deleteDirectory(path);
       return `Deleted directory ${path}`;
     }, true);
-    tool('edit_file', 'Replace an exact snippet in a workspace text file.', { path: 'Path in /workspace', target: 'Exact existing text', replacement: 'New text' }, async ({ path, target, replacement }) => {
-      const text = await runtime().readFile(path);
-      if (!target || !text.includes(target)) throw new Error('没有找到要替换的片段');
-      await runtime().writeFile(path, text.replace(target, () => replacement));
-      return `Edited ${path}`;
-    }, true);
+    tool('edit_file', 'Replace a single 1-based line in a workspace text file with new content. Use insert_file to insert text and replace_file for exact text search-and-replace.',
+      { path: 'Path in /workspace', line: '1-based line number to replace', content: 'New content for that line' },
+      async ({ path, line, content }) => {
+        if (typeof content !== 'string') throw new Error('content 必须是字符串');
+        const lineNumber = Number(line);
+        if (!Number.isSafeInteger(lineNumber) || lineNumber < 1) throw new Error('line 必须是从 1 开始的正整数');
+        const text = await runtime().readFile(path);
+        const lines = text.split('\n');
+        if (lineNumber > lines.length) throw new Error(`line 超出范围（1-${lines.length}）`);
+        lines.splice(lineNumber - 1, 1, ...content.split('\n'));
+        await runtime().writeFile(path, lines.join('\n'));
+        return `Edited ${path} at line ${lineNumber}`;
+      }, true);
+    tool('replace_file', 'Replace exact text occurrences in a workspace text file. By default replaces every occurrence; set n to replace only the 1-based nth occurrence. Use edit_file to replace a numbered line.',
+      { path: 'Path in /workspace', target: 'Exact existing text', replacement: 'New text', n: 'Optional 1-based occurrence to replace (omit to replace all)' },
+      async ({ path, target, replacement, n }) => {
+        if (typeof target !== 'string' || !target) throw new Error('target 不能为空');
+        if (typeof replacement !== 'string') throw new Error('replacement 必须是字符串');
+        const text = await runtime().readFile(path);
+        const positions = [];
+        for (let index = text.indexOf(target); index >= 0; index = text.indexOf(target, index + target.length)) positions.push(index);
+        if (!positions.length) throw new Error('没有找到要替换的片段');
+        const raw = typeof n === 'string' ? n.trim().toLowerCase() : n;
+        let chosen = positions;
+        let occurrence = null;
+        if (raw !== undefined && raw !== null && raw !== '' && raw !== 'all') {
+          occurrence = Number(raw);
+          if (!Number.isSafeInteger(occurrence) || occurrence < 1) throw new Error('n 必须是从 1 开始的正整数');
+          if (occurrence > positions.length) throw new Error(`n 超出范围（共 ${positions.length} 处匹配）`);
+          chosen = [positions[occurrence - 1]];
+        }
+        let next = '';
+        let cursor = 0;
+        for (const position of chosen) {
+          next += text.slice(cursor, position) + replacement;
+          cursor = position + target.length;
+        }
+        next += text.slice(cursor);
+        await runtime().writeFile(path, next);
+        return occurrence === null
+          ? `Replaced ${chosen.length} occurrence${chosen.length === 1 ? '' : 's'} in ${path}`
+          : `Replaced occurrence ${occurrence} in ${path}`;
+      }, true);
   });
   api.afterMount((root) => {
     const panel = root.querySelector('[data-workspace-settings]');
