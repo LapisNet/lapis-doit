@@ -14,7 +14,7 @@ python -m http.server 8080
 
 **界面**：默认配置通过 `requiredPlugins` 强制加载 `base-ui`；配置也可以用同一字段声明其他必须加载的插件。默认配置使用 `neolapis-ui`。要切换主题，在「配置与插件」开启 `claudecode-like-ui` 并关闭 `neolapis-ui`。两者同时启用时优先显示 NeoLapis，都关闭时使用基础界面。
 
-**首次访问告示**：默认启用的 `notice` 插件会在首次打开时弹出 Lapis DoIt 的安全说明、当前限制与解决方案、插件一览和项目/社区信息。点击「我知道了」或按 Esc 关闭后会记住选择，不再弹出；清除 `localStorage` 中的 `lapis-doit_notice_seen_v1` 可重新查看。
+**首次访问告示**：默认启用的 `notice` 插件会在首次打开时弹出 Lapis DoIt 的安全说明、当前限制与解决方案、插件一览和项目/社区信息。「以后不再提示」默认不勾选；点击「我知道了」或按 Esc 关闭时，勾选后会记住选择、不再弹出，未勾选则下次访问仍会显示；清除 `localStorage` 中的 `lapis-doit_notice_seen_v1` 可重新查看。
 
 顶栏的「文件 / 预览 / 终端」等插件按钮位于一个横向工具组中。默认中间只显示一个按钮；当按钮总数不超过 3 个时不显示箭头并全部展开，超过 3 个时才在两侧显示纯图标左右箭头，用于逐项切换。可在「设置 → 顶栏工具组」中自定义「中间最多同时显示的按钮数」（默认 1，范围 1–20）和「显示左右箭头的按钮数阈值」（默认 3，范围 0–100）；高于阈值后工具组会收缩并按设置数量横向滚动，不再挤占顶栏其他按钮。
 
@@ -120,6 +120,12 @@ GitHub 文件镜像可在 GUI 填 `https://mirror.example/{url}`，其中 `{url}
 「配置与插件」面板列出内置和已添加的外部插件。开关、新增插件和执行环境选择先暂存，点击「应用并关闭」、关闭按钮或按 Esc 后统一生效。「放弃修改」会丢弃草稿；应用失败时保留当前环境和草稿。停用项仍可从列表重新开启。`/plugin load` 和 `/plugin unload` 会立即应用。
 
 新启用的运行时默认成为当前执行环境。两个运行时均已启用时，可以通过面板的「执行环境」下拉框切换，选择会在刷新后恢复。面板可通过 `#lapis-doit-dialog`、`.lapis-doit-plugin-row`、`.lapis-doit-plugin-switch` 或 `--manager-bg`、`--manager-text`、`--manager-accent` 等 CSS 变量覆盖样式。镜像与恢复默认配置位于「高级设置」。
+
+## 发布渠道与社区
+
+- **Alpha：** 发布在 [code.lapis-net.top/neolapis/lapis-doit](https://code.lapis-net.top/neolapis/lapis-doit)。
+- **Beta 与 Stable：** 发布在 [GitHub Releases](https://github.com/LapisNet/lapis-doit/releases)。
+- 仍然欢迎提交 [PR](https://github.com/LapisNet/lapis-doit/pulls) 和 [Issue](https://github.com/LapisNet/lapis-doit/issues)，也欢迎各位开发者加入我们（LapisNet），一起完善 Lapis DoIt。开发者交流 QQ 群：822693016。
 
 ## 写插件
 

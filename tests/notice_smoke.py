@@ -33,6 +33,9 @@ def main():
         page.goto(base)
         expect(field).to_be_enabled()
         expect(notice).to_be_visible()
+        dont_show = notice.locator('[data-notice-dont-show]')
+        expect(dont_show).not_to_be_checked()
+        assert dont_show.evaluate('el => getComputedStyle(el).flexDirection') == 'row'
         assert page.evaluate('(key) => localStorage.getItem(key)', SEEN_KEY) is None
 
         notice_text = notice.inner_text()
@@ -40,6 +43,7 @@ def main():
             'Lapis DoIt', '安全说明', '当前限制与解决方案', '插件一览', '项目与社区',
             '跨域', 'corsfix', 'Shell', 'run_js', '持久化', 'local-files',
             'terminal', 'claudecode-like-ui', 'LapisNet', '822693016', '欢迎 PR 和 Issue',
+            '欢迎各位开发者加入我们（LapisNet）', '想寻找一家中转站合作', '以后不再提示',
         ):
             assert expected in notice_text, expected
 
@@ -55,8 +59,17 @@ def main():
 
         notice.locator('[data-notice-close]').click()
         expect(notice).to_be_hidden()
-        page.wait_for_function("(key) => localStorage.getItem(key) === '1'", arg=SEEN_KEY)
+        page.wait_for_function("(key) => localStorage.getItem(key) === null", arg=SEEN_KEY)
         expect(field).to_be_enabled()
+
+        page.reload()
+        expect(field).to_be_enabled()
+        expect(notice).to_be_visible()
+        expect(dont_show).not_to_be_checked()
+        dont_show.check()
+        notice.locator('[data-notice-close]').click()
+        expect(notice).to_be_hidden()
+        page.wait_for_function("(key) => localStorage.getItem(key) === '1'", arg=SEEN_KEY)
 
         page.reload()
         expect(field).to_be_enabled()
@@ -67,6 +80,16 @@ def main():
         page.reload()
         expect(field).to_be_enabled()
         expect(notice).to_be_visible()
+        expect(dont_show).not_to_be_checked()
+        page.keyboard.press('Escape')
+        expect(notice).to_be_hidden()
+        page.wait_for_function("(key) => localStorage.getItem(key) === null", arg=SEEN_KEY)
+
+        page.reload()
+        expect(field).to_be_enabled()
+        expect(notice).to_be_visible()
+        expect(dont_show).not_to_be_checked()
+        dont_show.check()
         page.keyboard.press('Escape')
         expect(notice).to_be_hidden()
         page.wait_for_function("(key) => localStorage.getItem(key) === '1'", arg=SEEN_KEY)

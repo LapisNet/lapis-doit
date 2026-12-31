@@ -16,7 +16,7 @@ Open <http://localhost:8080>. You can also deploy directly to a static host such
 
 The default configuration force-loads `base-ui` through `requiredPlugins`; a config can declare other required plugins with the same field. The default configuration enables the `neolapis-ui` theme. To switch themes, enable `claudecode-like-ui` and disable `neolapis-ui` in **Configuration & Plugins**. When both themes are enabled, NeoLapis takes precedence. When neither is enabled, the base UI is used.
 
-**First-visit notice:** The default-enabled `notice` plugin shows a one-time dialog on the first visit with safety notes, current limitations and workarounds, a short plugin overview, and project/community information. Closing it with the button or Esc remembers the choice; remove `lapis-doit_notice_seen_v1` from `localStorage` to see it again.
+**First-visit notice:** The default-enabled `notice` plugin shows a one-time dialog on the first visit with safety notes, current limitations and workarounds, a short plugin overview, and project/community information. The **Don't show again** checkbox is unchecked by default; clicking the button or pressing Esc remembers the choice only when it is checked, while leaving it unchecked shows the dialog again on the next visit. Remove `lapis-doit_notice_seen_v1` from `localStorage` to see it again.
 
 The topbar's plugin buttons (Files, Preview, Terminal, and future header buttons) sit in a horizontal tool group. By default it shows only one button in the middle; when there are three or fewer buttons in total, the arrows are hidden and all buttons are shown normally. Above three buttons, an icon-only arrow appears on each side to move one item left or right. **Settings → Topbar tools** lets you customize the maximum number of buttons shown at once (default 1, range 1–20) and the button-count threshold for showing the arrows (default 3, range 0–100). Once the threshold is exceeded, the group shrinks and scrolls by the configured visible count instead of crowding the rest of the topbar.
 
@@ -120,6 +120,12 @@ Use `#lapis-doit-manager` in `layout.styles` or plugin CSS to style the **Config
 The panel lists built-in and added external plugins. Plugin toggles, additions, and runtime selection are staged until **Apply and Close**, closing the panel, or pressing Esc. **Discard Changes** drops the draft. If applying fails, the current runtime and draft remain available. Disabled plugins can be re-enabled from the list. `/plugin load` and `/plugin unload` apply immediately.
 
 Newly enabled runtimes become the current runtime by default. When two runtimes are enabled, choose between them with the panel's **Runtime** menu; the selection persists after reload. Style the panel with `#lapis-doit-dialog`, `.lapis-doit-plugin-row`, `.lapis-doit-plugin-switch`, or CSS variables such as `--manager-bg`, `--manager-text`, and `--manager-accent`. Mirror settings and restoring the default config are under **Advanced Settings**.
+
+## Release channels and community
+
+- **Alpha:** published at [code.lapis-net.top/neolapis/lapis-doit](https://code.lapis-net.top/neolapis/lapis-doit).
+- **Beta and Stable:** published on [GitHub Releases](https://github.com/LapisNet/lapis-doit/releases).
+- [PRs](https://github.com/LapisNet/lapis-doit/pulls) and [issues](https://github.com/LapisNet/lapis-doit/issues) remain welcome, and developers are encouraged to join LapisNet and help improve Lapis DoIt. Developer QQ group: 822693016.
 
 ## Writing plugins
 
