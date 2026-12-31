@@ -47,7 +47,7 @@ python -m http.server 8080
 - **Gemini 原生协议预设**：默认配置已启用 `provider-gemini` 插件，在「设置 → 提供商预设」中选择 Gemini（`https://generativelanguage.googleapis.com/v1beta`）即可直连原生多模态（图/音/视/PDF）与思考能力。
 - **Markdown、消息操作与智能防抢滚**：助手消息支持带语言标签和复制按钮的代码块、H1–H4 标题、列表、引用块、分隔线、GFM 表格、斜体与删除线渲染；消息头提供「复制」按钮，最新一轮及失败提示后提供「重试」按钮（不重复插入用户消息）。流式输出仅在滚动条接近底部时自动跟随，主动上翻查看历史或展开思考块时不会抢滚。
 - **向用户提问**：启用 `ask-user`（默认配置已启用）后，模型可调用 `ask_user` 工具在工具卡片内展示提问表单，支持自由输入、单选/多选（`options` + `multiple: true`），以及通过 `questions[]` 一次提出多道题；回答作为工具结果返回模型。
-- **前端预览**：默认启用 `frontend-preview`。顶栏「预览」或 `/preview [路径或 URL]` 打开页面预览，可在占据聊天区的标签页与可拖动的小窗之间切换。小窗模式下「标签页」按钮旁有常见窗口尺寸下拉框（默认 750×550、手机 390×844、平板 768×1024、笔记本 1024×768、桌面 1280×800，超出屏幕时自动限制在可用视口内）。地址栏接受工作区路径、已绑定路由或 http(s) URL，绑定路由依赖 Service Worker（HTTPS 或 localhost）；标签页模式的面板底部、小窗模式的 URL 栏上方有一条 URL 历史任务栏，条目文字超出部分渐隐并用线条分隔，点击快速切换，右侧 × 可移除条目（当前条目被移除时自动切到相邻条目）。历史栏不使用横向滚动条，条目较多或面板变窄时会自动等宽压缩，确保总宽不超出栏外；条目宽度小于等于五个字符宽度时自动清理最前面的历史记录并保存，标签页和小窗模式均适用。历史栏下方显示当前条目的完整标题和 URL，设置中可开启「隐藏 URL 历史记录栏」；也可开启「自动创建工作区文件路由」（默认关闭，默认前缀 `/__files/`，可自定义），每次加载时自动把工作区根目录绑定到该路由，用于在预览中展示工作区文件。模型可通过 `preview_bind` / `preview_unbind` 把 URL 前缀绑定到工作区目录、用 `preview_open` 打开页面，用 `preview_eval` 在 iframe 中执行脚本，用 `preview_screenshot` 截屏并把图片返回模型；截屏可传可选 `path`（如 `screenshots/home.png`）把 PNG 保存到工作区虚拟文件系统并自动创建父目录。加载失败时 iframe 区域会显示居中标题 `Error`、说明文字和能拿到的报错原因。预览页面与主应用同源，可访问应用本地存储，请只预览可信内容。
+- **前端预览**：默认启用 `frontend-preview`。顶栏「预览」或 `/preview [路径或 URL]` 打开页面预览，可在占据聊天区的标签页与可拖动的小窗之间切换。小窗模式下「标签页」按钮旁有常见窗口尺寸下拉框（默认 750×550、手机 390×844、平板 768×1024、笔记本 1024×768、桌面 1280×800，超出屏幕时自动限制在可用视口内）。地址栏接受工作区路径、已绑定路由或 http(s) URL，绑定路由依赖 Service Worker（HTTPS 或 localhost）；标签页模式的面板底部、小窗模式的 URL 栏上方有一条 URL 历史任务栏，条目文字超出部分渐隐并用线条分隔，点击快速切换，右侧 × 可移除条目（当前条目被移除时自动切到相邻条目）。历史栏不使用横向滚动条，条目较多或面板变窄时会自动等宽压缩，确保总宽不超出栏外；条目宽度小于等于五个字符宽度时自动清理最前面的历史记录并保存，标签页和小窗模式均适用。历史栏下方显示当前条目的完整标题和 URL，设置中可开启「隐藏 URL 历史记录栏」；也可开启「自动创建工作区文件路由」（默认关闭，默认前缀 `/__/files/`，可自定义），每次加载时自动把工作区根目录绑定到该路由，用于在预览中展示工作区文件。模型可通过 `preview_bind` / `preview_unbind` 把 URL 前缀绑定到工作区目录、用 `preview_open` 打开页面，用 `preview_eval` 在 iframe 中执行脚本，用 `preview_screenshot` 截屏并把图片返回模型；截屏可传可选 `path`（如 `screenshots/home.png`）把 PNG 保存到工作区虚拟文件系统并自动创建父目录。加载失败时 iframe 区域会显示居中标题 `Error`、说明文字和能拿到的报错原因。预览页面与主应用同源，可访问应用本地存储，请只预览可信内容。
 
 如果 `run_js` 报执行器启动超时，检查 `plugins/js-sandbox/runner.html` 和 `runner.js` 是否随站点部署。自定义 CSP 需允许父页面嵌入同源执行器；执行器自身的策略允许 Blob Worker 和 JS 求值。若父页面使用 COEP，`runner.html` 也需要对应的 COEP 响应头。
 
@@ -160,5 +160,13 @@ export async function activate(api) {
 `python tests/frontend_preview_smoke.py` 使用本地模拟模型响应验证前端预览插件：工具调用绑定路由、打开页面、执行脚本、截屏并回传图片、按 `path` 把 PNG 保存到工作区虚拟文件系统、切换标签页/小窗、地址栏路径、URL 历史任务栏的渐隐/线条/详情行/切换与关闭、隐藏历史栏设置、刷新恢复、加载失败的 Error 页与错误原因，以及注销路由。
 
 `python tests/frontend_preview_history_smoke.py` 验证 URL 历史任务栏在铺满、小窗及不同窗口尺寸下自动等宽压缩且不溢出，条目宽度不大于五个字符宽度时移除最前面的记录并持久化。
+
+`python tests/frontend_preview_auto_route_smoke.py` 验证自动工作区文件路由的默认与自定义前缀、刷新后恢复、关闭后移除，以及与手动绑定冲突时的处理。
+
+`python tests/js_sandbox_features_smoke.py` 验证 `run_js` 中使用 JSZip 以及注册、调用、注销沙盒 Service Worker 路由。
+
+`python tests/workspace_tools_smoke.py` 验证 `glob`、`grep`、按行编辑的 `edit_file` 与部分/全部替换的 `replace_file`。
+
+`python tests/user_message_transformers_smoke.py` 验证用户消息转换器的执行顺序、返回值处理、额外字段持久化和重试时不重复执行。
 
 `python tests/terminal_theme_smoke.py` 验证终端在铺满和小窗模式下都跟随界面主题，以及自定义 CSS 对窗口终端的覆盖。

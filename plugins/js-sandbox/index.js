@@ -42,6 +42,7 @@ export function activate(api) {
       let operations = 0;
       let running = false;
       let timer;
+      let closeRequested = false;
 
       const settle = (value) => {
         if (session.settled) return;
@@ -67,6 +68,9 @@ export function activate(api) {
         session.pendingRoutes.clear();
         frame.remove();
         port1.close();
+      };
+      const closeIfIdle = () => {
+        if (closeRequested && session.done && !session.closed && !session.activeRoutes.size && !session.pendingRoutes.size) close();
       };
       session.close = close;
       const fail = (error) => {
@@ -157,7 +161,7 @@ export function activate(api) {
             session.activeRoutes.delete(name);
             unregister();
           }
-          if (session.done && !session.activeRoutes.size) close();
+          if (session.done && !session.activeRoutes.size) closeRequested = true;
           return true;
         }
         const operation = ops.get(op);
@@ -215,6 +219,7 @@ export function activate(api) {
             try { entry.resolve(responseFromSerialized(data.response)); }
             catch (error) { entry.reject(error); }
           }
+          closeIfIdle();
         } else if (data?.kind === 'rpc' && running && !bound.aborted) {
           const response = { kind: 'response', id: data.id };
           try {
@@ -222,6 +227,7 @@ export function activate(api) {
             response.value = await handleOp(data.op, data.args);
           } catch (error) { response.error = error.message; }
           if (!bound.aborted) port1.postMessage(response);
+          if (closeRequested) setTimeout(closeIfIdle, 0);
         }
       };
       frame.src = runner.href;

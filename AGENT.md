@@ -55,6 +55,12 @@ Service Worker 路由可用 `python tests/service_worker_smoke.py` 单独验证�
 
 前端预览可用 `python tests/frontend_preview_smoke.py` 验证（本地模拟模型响应和工具调用）。
 
+前端预览自动工作区文件路由可用 `python tests/frontend_preview_auto_route_smoke.py` 验证；历史任务栏自适应宽度可用 `python tests/frontend_preview_history_smoke.py` 验证。
+
+JavaScript 沙盒的 JSZip 和 Service Worker 路由可用 `python tests/js_sandbox_features_smoke.py` 验证；工作区搜索与编辑工具可用 `python tests/workspace_tools_smoke.py` 验证。
+
+用户消息转换器可用 `python tests/user_message_transformers_smoke.py` 验证。
+
 终端主题跟随和自定义 CSS 覆盖可用 `python tests/terminal_theme_smoke.py` 验证。
 
 顶栏工具组的左右箭头和溢出滚动可用 `python tests/topbar_tools_smoke.py` 验证。

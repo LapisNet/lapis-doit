@@ -162,4 +162,12 @@ Use `api.on` to subscribe to events such as `mounted`, `settings`, `turn:start`,
 
 `python tests/frontend_preview_history_smoke.py` checks that the URL history taskbar shrinks entries equally without overflowing in docked mode, the floating window, and different window sizes, and that it drops the oldest entries once their width reaches five character widths or less and persists the result.
 
+`python tests/frontend_preview_auto_route_smoke.py` checks the automatic workspace file route: its default and custom prefixes, restoration after reload, removal when disabled, and the conflict with a manual binding.
+
+`python tests/js_sandbox_features_smoke.py` checks JSZip and registering, invoking, and unregistering a sandbox-backed Service Worker route inside `run_js`.
+
+`python tests/workspace_tools_smoke.py` checks `glob`, `grep`, line-based `edit_file`, and `replace_file` for all or a selected occurrence.
+
+`python tests/user_message_transformers_smoke.py` checks user message transformer ordering, handled return shapes, retained extra fields, and that retries do not run the transformers again.
+
 `python tests/terminal_theme_smoke.py` checks that the terminal follows the UI theme in both docked and window modes and that custom CSS overrides the floating terminal.
