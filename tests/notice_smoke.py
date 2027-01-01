@@ -43,7 +43,7 @@ def main():
             'Lapis DoIt', '安全说明', '当前限制与解决方案', '插件一览', '项目与社区',
             '跨域', 'corsfix', 'Shell', 'run_js', '持久化', 'local-files',
             'terminal', 'claudecode-like-ui', 'LapisNet', '822693016', '欢迎 PR 和 Issue',
-            '欢迎各位开发者加入我们（LapisNet）', '想寻找一家中转站合作', '以后不再提示',
+            '欢迎各位开发者加入我们（LapisNet）', '想寻找一家中转站合作', '以后不再提示', '双向同步',
         ):
             assert expected in notice_text, expected
 

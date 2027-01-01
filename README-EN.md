@@ -121,10 +121,10 @@ The panel lists built-in and added external plugins. Plugin toggles, additions, 
 
 Newly enabled runtimes become the current runtime by default. When two runtimes are enabled, choose between them with the panel's **Runtime** menu; the selection persists after reload. Style the panel with `#lapis-doit-dialog`, `.lapis-doit-plugin-row`, `.lapis-doit-plugin-switch`, or CSS variables such as `--manager-bg`, `--manager-text`, and `--manager-accent`. Mirror settings and restoring the default config are under **Advanced Settings**.
 
-## Release channels and community
+## Repository sync and community
 
-- **Alpha:** published at [code.lapis-net.top/neolapis/lapis-doit](https://code.lapis-net.top/neolapis/lapis-doit).
-- **Beta and Stable:** published on [GitHub Releases](https://github.com/LapisNet/lapis-doit/releases).
+- **Repository sync:** [code.lapis-net.top/neolapis/lapis-doit](https://code.lapis-net.top/neolapis/lapis-doit) and [GitHub](https://github.com/LapisNet/lapis-doit) are kept in sync by a bidirectional sync script; future changes on code. are also synced to GitHub, so both repositories' `main` branches stay aligned.
+- **Releases:** Alpha, Beta, and Stable versions are available in both repositories; GitHub Releases lists releases published on GitHub.
 - [PRs](https://github.com/LapisNet/lapis-doit/pulls) and [issues](https://github.com/LapisNet/lapis-doit/issues) remain welcome, and developers are encouraged to join LapisNet and help improve Lapis DoIt. Developer QQ group: 822693016.
 
 ## Writing plugins

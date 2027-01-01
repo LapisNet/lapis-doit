@@ -121,10 +121,10 @@ GitHub 文件镜像可在 GUI 填 `https://mirror.example/{url}`，其中 `{url}
 
 新启用的运行时默认成为当前执行环境。两个运行时均已启用时，可以通过面板的「执行环境」下拉框切换，选择会在刷新后恢复。面板可通过 `#lapis-doit-dialog`、`.lapis-doit-plugin-row`、`.lapis-doit-plugin-switch` 或 `--manager-bg`、`--manager-text`、`--manager-accent` 等 CSS 变量覆盖样式。镜像与恢复默认配置位于「高级设置」。
 
-## 发布渠道与社区
+## 仓库同步与社区
 
-- **Alpha：** 发布在 [code.lapis-net.top/neolapis/lapis-doit](https://code.lapis-net.top/neolapis/lapis-doit)。
-- **Beta 与 Stable：** 发布在 [GitHub Releases](https://github.com/LapisNet/lapis-doit/releases)。
+- **仓库同步：** [code.lapis-net.top/neolapis/lapis-doit](https://code.lapis-net.top/neolapis/lapis-doit) 与 [GitHub](https://github.com/LapisNet/lapis-doit) 通过双向同步脚本保持同步；后续 code. 上的更改也会同步到 GitHub，两个仓库的 `main` 保持一致。
+- **版本发布：** Alpha、Beta 与 Stable 版本统一在两个仓库查看，GitHub Releases 页面可查看 GitHub 上的发布记录。
 - 仍然欢迎提交 [PR](https://github.com/LapisNet/lapis-doit/pulls) 和 [Issue](https://github.com/LapisNet/lapis-doit/issues)，也欢迎各位开发者加入我们（LapisNet），一起完善 Lapis DoIt。开发者交流 QQ 群：822693016。
 
 ## 写插件
