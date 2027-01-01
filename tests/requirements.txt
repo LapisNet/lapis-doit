@@ -1,0 +1,5 @@
+# Python dependencies for the browser smoke tests in tests/.
+# Install with: python -m pip install -r tests/requirements.txt
+# The tests launch the locally installed Microsoft Edge by default; set
+# LAPIS_DOIT_BROWSER_CHANNEL=chromium to use Playwright's bundled Chromium.
+playwright>=1.40,<2

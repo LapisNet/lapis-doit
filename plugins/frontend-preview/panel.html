@@ -32,9 +32,28 @@
       <p class="frontend-preview-error-message">无法加载该站点，可能是由于浏览器安全策略，域名不存在，路径错误等</p>
       <pre class="frontend-preview-error-reason" data-fp-error-reason hidden></pre>
     </div>
+    <div class="frontend-preview-float-menu" data-fp-float-menu>
+      <button type="button" class="frontend-preview-menu-button" data-fp-menu-toggle aria-expanded="false" aria-label="预览窗口菜单" title="预览窗口菜单">☰</button>
+      <div class="frontend-preview-menu-popover" data-fp-menu-popover hidden>
+        <strong>预览窗口</strong>
+        <label class="frontend-preview-menu-size-label">iframe 尺寸
+          <select data-fp-menu-size aria-label="iframe 预设尺寸">
+            <option value="default">默认 750×550</option>
+            <option value="phone">手机 390×844</option>
+            <option value="tablet">平板 768×1024</option>
+            <option value="laptop">笔记本 1024×768</option>
+            <option value="desktop">桌面 1280×800</option>
+          </select>
+        </label>
+        <div class="frontend-preview-menu-actions">
+          <button type="button" class="frontend-preview-button" data-fp-menu-mode>切换标签页</button>
+          <button type="button" class="frontend-preview-button" data-fp-menu-close>关闭预览</button>
+        </div>
+        <nav class="frontend-preview-tasks" data-fp-tasks aria-label="预览历史记录" hidden>
+          <div class="frontend-preview-task-list" data-fp-task-list></div>
+          <div class="frontend-preview-task-detail" data-fp-task-detail hidden></div>
+        </nav>
+      </div>
+    </div>
   </div>
-  <nav class="frontend-preview-tasks" data-fp-tasks aria-label="预览历史记录" hidden>
-    <div class="frontend-preview-task-list" data-fp-task-list></div>
-    <div class="frontend-preview-task-detail" data-fp-task-detail hidden></div>
-  </nav>
 </dialog>

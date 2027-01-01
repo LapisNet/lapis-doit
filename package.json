@@ -1,6 +1,6 @@
 {
   "name": "lapis-doit",
-  "version": "0.5.1-alpha",
+  "version": "0.5.2-alpha",
   "description": "Browser-native coding agent built with HTML, CSS, and ES modules. No build step required. The core handles startup, configuration, plugin lifecycle, sessions, and the agent loop; plugins provide the UI, runtimes, model protocols, and tools.",
   "main": "index.html",
   "scripts": {

@@ -3,6 +3,14 @@ const STORAGE_PREFIX = 'lapis-doit_preview_v1:';
 const HISTORY_LIMIT = 50;
 const HISTORY_MIN_ENTRY_CHARS = 5;
 const WINDOW_SIZES = new Set(['default', 'phone', 'tablet', 'laptop', 'desktop']);
+// Device presets describe the preview content (iframe viewport) size, not the outer window.
+const WINDOW_DIMENSIONS = {
+  phone: { width: 390, height: 844 },
+  tablet: { width: 768, height: 1024 },
+  laptop: { width: 1024, height: 768 },
+  desktop: { width: 1280, height: 800 },
+};
+const DEFAULT_CONTENT_SIZE = { width: 750, height: 550 };
 const RESERVED_ROUTES = ['js/', 'plugins/', 'configs/', 'tests/', 'docs/'];
 const MIME_TYPES = {
   html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8',
@@ -443,7 +451,6 @@ export async function activate(api) {
     slot: 'settings',
     html: `<fieldset>
       <legend>前端预览</legend>
-      <label class="checkbox-row"><input type="checkbox" data-fp-hide-history>隐藏 URL 历史记录栏</label>
       <label class="checkbox-row"><input type="checkbox" data-fp-auto-route>自动创建工作区文件路由</label>
       <label>自动路由前缀
         <input type="text" data-fp-auto-route-path placeholder="__/files" spellcheck="false">
@@ -560,10 +567,15 @@ export async function activate(api) {
     const address = $('[data-fp-address]');
     const modeButton = $('[data-fp-mode]');
     const sizeSelect = $('[data-fp-size]');
+    const menuToggle = $('[data-fp-menu-toggle]');
+    const menuPopover = $('[data-fp-menu-popover]');
+    const floatMenu = $('[data-fp-float-menu]');
+    const menuSizeSelect = $('[data-fp-menu-size]');
+    const menuModeButton = $('[data-fp-menu-mode]');
+    const menuCloseButton = $('[data-fp-menu-close]');
     const tasks = $('[data-fp-tasks]');
     const taskList = $('[data-fp-task-list]');
     const taskDetail = $('[data-fp-task-detail]');
-    const hideHistoryToggle = $('[data-fp-hide-history]');
     const autoRouteToggle = $('[data-fp-auto-route]');
     const autoRoutePath = $('[data-fp-auto-route-path]');
     const autoRouteStatus = $('[data-fp-auto-route-status]');
@@ -591,12 +603,12 @@ export async function activate(api) {
     const bridgeWaiters = new Set();
 
     const previewFloating = () => Boolean(api.settings().previewFloating);
-    const historyHidden = () => Boolean(api.settings().previewHistoryHidden);
     const windowSize = () => {
       const value = api.settings().previewWindowSize;
       return WINDOW_SIZES.has(value) ? value : 'default';
     };
-    const syncHistorySetting = () => { if (hideHistoryToggle) hideHistoryToggle.checked = historyHidden(); };
+    // Measure the natural chrome height at the 100% outer width, then use the rest of the 480×384
+    // frame for the iframe so that the outer window keeps height = 80% of width at 100%.
     const syncAutoRouteSetting = () => {
       const settings = api.settings();
       if (autoRouteToggle) autoRouteToggle.checked = Boolean(settings.previewAutoRoute);
@@ -627,10 +639,9 @@ export async function activate(api) {
         : '还没有绑定预览路由。';
       refreshStatus();
     };
-    const renderHistoryTasks = () => {
+    const renderHistoryTasks = ({ fit = true } = {}) => {
       const activeUrl = current?.url || lastTarget;
-      const hidden = historyHidden();
-      tasks.hidden = hidden || history.length === 0;
+      tasks.hidden = history.length === 0;
       taskList.replaceChildren(...history.map((entry) => {
         const url = entry.url;
         const item = document.createElement('div');
@@ -664,7 +675,7 @@ export async function activate(api) {
       }));
       taskDetail.replaceChildren();
       const activeEntry = history.find((entry) => entry.url === activeUrl);
-      if (!activeEntry || hidden) {
+      if (!activeEntry) {
         taskDetail.hidden = true;
       } else {
         taskDetail.hidden = false;
@@ -679,7 +690,7 @@ export async function activate(api) {
         url.textContent = activeEntry.url;
         taskDetail.append(url);
       }
-      fitHistoryTasks();
+      if (fit) fitHistoryTasks();
     };
 
     const historyEntryMinWidth = (main) => {
@@ -710,7 +721,11 @@ export async function activate(api) {
       }
       if (removed) {
         persist();
-        renderHistoryTasks();
+        // Re-render without re-entering the width-pruning loop. If pruning
+        // removed the final entry, the history bar may have disappeared and a
+        // floating default window must be measured again.
+        renderHistoryTasks({ fit: false });
+        if (panel.open && !docked()) layout();
       }
     };
 
@@ -828,37 +843,134 @@ export async function activate(api) {
       if (panel.dataset.windowSize !== windowSize()) panel.dataset.windowSize = windowSize();
       if (sizeSelect.value !== windowSize()) sizeSelect.value = windowSize();
       panel.classList.toggle('is-docked', full);
+      panel.classList.remove('show-title', 'show-history');
+      // Keep one history list: docked mode shows it as the tab's bottom bar,
+      // while floating mode nests the same list in the menu popover.
+      if (full) panel.append(tasks);
+      else menuPopover?.append(tasks);
+      if (menuPopover && !menuPopover.hidden) placeMenuPopover();
       chat.classList.toggle('frontend-preview-hidden', active);
       composer.classList.toggle('frontend-preview-hidden', active);
       if (full) {
         panel.style.removeProperty('inset');
         panel.style.removeProperty('margin');
-      } else if (position && panel.open) {
-        place(position.left, position.top);
+        panel.style.removeProperty('--fp-content-width');
+        panel.style.removeProperty('--fp-content-height');
+        panel.style.removeProperty('--fp-frame-width');
+        panel.style.removeProperty('--fp-frame-height');
+        panel.style.removeProperty('--fp-frame-scale');
+      } else {
+        const dimensions = windowSize() === 'default' ? DEFAULT_CONTENT_SIZE : WINDOW_DIMENSIONS[windowSize()];
+        panel.style.setProperty('--fp-content-width', `${dimensions.width}px`);
+        panel.style.setProperty('--fp-content-height', `${dimensions.height}px`);
+        if (panel.open) {
+          const widthScale = Math.min(1, Math.max(0.05, (window.innerWidth - 24) / dimensions.width));
+          const getChromeHeight = () => form.offsetHeight;
+          let chromeHeight = getChromeHeight();
+          let scale = Math.min(widthScale, Math.max(0.05, (window.innerHeight - chromeHeight - 24) / dimensions.height));
+          // Narrower scaling can wrap the header controls, which increases chrome height.
+          // Re-measure a couple of times so the final iframe still fits below that chrome.
+          for (let pass = 0; pass < 3; pass++) {
+            panel.style.setProperty('--fp-content-width', `${dimensions.width * scale}px`);
+            panel.style.setProperty('--fp-content-height', `${dimensions.height * scale}px`);
+            panel.style.setProperty('--fp-chrome-height', `${getChromeHeight()}px`);
+            const nextChromeHeight = getChromeHeight();
+            const nextScale = Math.min(widthScale, Math.max(0.05, (window.innerHeight - nextChromeHeight - 24) / dimensions.height));
+            if (Math.abs(nextScale - scale) < 0.005) break;
+            chromeHeight = nextChromeHeight;
+            scale = nextScale;
+          }
+          panel.style.setProperty('--fp-chrome-height', `${getChromeHeight()}px`);
+          panel.style.setProperty('--fp-frame-width', `${dimensions.width}px`);
+          panel.style.setProperty('--fp-frame-height', `${dimensions.height}px`);
+          panel.style.setProperty('--fp-frame-scale', String(scale));
+          panel.style.setProperty('--fp-content-width', `${dimensions.width * scale}px`);
+          panel.style.setProperty('--fp-content-height', `${dimensions.height * scale}px`);
+          if (position) place(position.left, position.top);
+          else {
+            // Center the responsive outer window; the iframe keeps its preset viewport and is scaled as a whole.
+            const width = panel.offsetWidth;
+            const height = panel.offsetHeight;
+            const left = width <= window.innerWidth ? (window.innerWidth - width) / 2 : 0;
+            const top = height <= window.innerHeight ? (window.innerHeight - height) / 2 : 0;
+            place(left, top, { remember: false });
+          }
+        }
       }
       modeButton.textContent = full ? '小窗' : '标签页';
+      if (menuModeButton) menuModeButton.textContent = full ? '切换为浮窗' : '切换标签页';
+      if (menuSizeSelect && menuSizeSelect.value !== windowSize()) menuSizeSelect.value = windowSize();
       toggle.setAttribute('aria-expanded', String(panel.open));
       toggle.setAttribute('aria-pressed', String(panel.open));
       toggle.textContent = active ? (chat.querySelector('.tool-approval') ? '返回聊天 · 待确认' : '返回聊天') : '◫ 预览';
       fitHistoryTasks();
     };
 
-    const place = (x, y) => {
-      const left = Math.max(0, Math.min(x, window.innerWidth - panel.offsetWidth));
-      const top = Math.max(0, Math.min(y, window.innerHeight - panel.offsetHeight));
-      position = { left, top };
+    // Keep the window inside the viewport when it fits; when it is larger than the
+    // viewport, allow panning across the full range so every edge is reachable.
+    const clampWindowPosition = (value, size, viewport) => {
+      const max = viewport - size;
+      if (max >= 0) return Math.max(0, Math.min(value, max));
+      return Math.max(max, Math.min(value, 0));
+    };
+    const placeMenuPopover = () => {
+      if (!menuToggle || !menuPopover) return;
+      const anchor = menuToggle.getBoundingClientRect();
+      const gap = 6;
+      const popoverWidth = menuPopover.getBoundingClientRect().width || Math.min(250, window.innerWidth - 64);
+      const popoverHeight = menuPopover.getBoundingClientRect().height;
+      let left = anchor.right + gap;
+      if (left + popoverWidth > window.innerWidth - 8) left = anchor.left - popoverWidth - gap;
+      left = Math.max(8, Math.min(left, window.innerWidth - popoverWidth - 8));
+      const top = Math.max(8, Math.min(anchor.top, window.innerHeight - popoverHeight - 8));
+      Object.assign(menuPopover.style, { left: `${left}px`, top: `${top}px` });
+    };
+    const place = (x, y, { remember = true } = {}) => {
+      const width = panel.offsetWidth;
+      const height = panel.offsetHeight;
+      const left = clampWindowPosition(x, width, window.innerWidth);
+      const top = clampWindowPosition(y, height, window.innerHeight);
+      if (remember) position = { left, top };
       Object.assign(panel.style, { margin: '0', inset: `${top}px auto auto ${left}px` });
     };
-    const clamp = () => { if (panel.open && !docked() && position) place(position.left, position.top); };
-    on(header, 'pointerdown', (event) => {
-      if (docked() || !event.isPrimary || event.button !== 0 || event.target.closest('button, input, a, select, textarea')) return;
+    const dragZone = (target) => {
+      if (!(target instanceof Element)) return null;
+      if (target.closest('button, input, textarea, select, a, [contenteditable="true"]')) return null;
+      if (target.closest('[data-fp-form]')) return target.closest('[data-fp-form]');
+      return target.closest('.frontend-preview-head, .frontend-preview-tasks');
+    };
+    on(panel, 'pointerdown', (event) => {
+      if (docked() || !event.isPrimary || event.button !== 0) return;
+      const handle = dragZone(event.target);
+      if (!handle) return;
       const rect = panel.getBoundingClientRect();
       drag = { id: event.pointerId, x: event.clientX - rect.left, y: event.clientY - rect.top };
-      header.setPointerCapture(event.pointerId);
+      handle.setPointerCapture(event.pointerId);
     });
-    on(header, 'pointermove', (event) => { if (drag?.id === event.pointerId) place(event.clientX - drag.x, event.clientY - drag.y); });
-    on(header, 'lostpointercapture', () => { drag = null; });
-    on(window, 'resize', clamp);
+    on(panel, 'pointermove', (event) => {
+      if (drag?.id !== event.pointerId) return;
+      place(event.clientX - drag.x, event.clientY - drag.y);
+    });
+    const finishDrag = (event) => {
+      if (!drag || (event?.pointerId !== undefined && event.pointerId !== drag.id)) return;
+      drag = null;
+      // If released where neither the title bar nor the bottom history bar is reachable, snap to the nearer one.
+      const height = panel.offsetHeight;
+      if (!position || height <= window.innerHeight) return;
+      const headerBottom = header.getBoundingClientRect().bottom;
+      const tasksReachable = !tasks.hidden && tasks.getBoundingClientRect().top <= window.innerHeight - 32;
+      if (headerBottom >= 32 || tasksReachable) return;
+      const topTarget = 0;
+      const bottomTarget = window.innerHeight - height;
+      const useBottom = !tasks.hidden && Math.abs(position.top - bottomTarget) < Math.abs(position.top - topTarget);
+      place(position.left, useBottom ? bottomTarget : topTarget);
+    };
+    on(window, 'pointerup', finishDrag);
+    on(window, 'pointercancel', finishDrag);
+    on(panel, 'lostpointercapture', (event) => { if (drag?.id === event.pointerId) finishDrag(event); });
+    on(window, 'resize', () => {
+      if (!docked()) layout();
+    });
 
     const showPanel = ({ load = true } = {}) => {
       if (!panel.open) panel.show();
@@ -872,6 +984,11 @@ export async function activate(api) {
     };
     const closePanel = () => {
       if (!panel.open) return;
+      if (menuPopover) {
+        menuPopover.hidden = true;
+        menuToggle?.setAttribute('aria-expanded', 'false');
+        floatMenu?.append(menuPopover);
+      }
       panel.close();
       notice = '';
       noticeError = false;
@@ -1071,6 +1188,10 @@ export async function activate(api) {
       persist();
       renderHistoryTasks();
       refreshStatus();
+      // The history bar is part of the floating window chrome. Re-measure the
+      // default viewport after it disappears so the 480×384 frame does not
+      // retain the height that was computed while the bar was visible.
+      if (panel.open && !docked()) layout();
     };
 
     async function closeHistoryEntry(url) {
@@ -1099,6 +1220,9 @@ export async function activate(api) {
       historyChanged() {
         renderHistoryTasks();
         refreshStatus();
+        // Adding the first history entry changes the chrome height. Re-run the
+        // floating layout so the default preset keeps its fixed outer frame.
+        if (panel.open && !docked()) layout();
       },
       bindingRemoved(prefix) {
         renderHistoryTasks();
@@ -1115,6 +1239,31 @@ export async function activate(api) {
 
     on(toggle, 'click', () => { if (panel.open) closePanel(); else showPanel(); });
     on($('[data-fp-close]'), 'click', closePanel);
+    on(menuToggle, 'click', () => {
+      if (!menuPopover) return;
+      menuPopover.hidden = !menuPopover.hidden;
+      menuToggle.setAttribute('aria-expanded', String(!menuPopover.hidden));
+      if (!menuPopover.hidden) {
+        document.body.append(menuPopover);
+        placeMenuPopover();
+      } else {
+        floatMenu?.append(menuPopover);
+      }
+    });
+    on(menuSizeSelect, 'change', () => {
+      const value = WINDOW_SIZES.has(menuSizeSelect.value) ? menuSizeSelect.value : 'default';
+      api.updateSettings({ previewWindowSize: value });
+      layout();
+    });
+    on(menuModeButton, 'click', () => {
+      api.updateSettings({ previewFloating: docked() });
+      if (menuPopover) {
+        menuPopover.hidden = true;
+        floatMenu?.append(menuPopover);
+      }
+      layout();
+    });
+    on(menuCloseButton, 'click', closePanel);
     on(modeButton, 'click', () => {
       api.updateSettings({ previewFloating: docked() });
       layout();
@@ -1124,6 +1273,7 @@ export async function activate(api) {
       api.updateSettings({ previewWindowSize: value });
       layout();
     });
+    // The percentage readout follows the slider live; the window is resized only when the drag finishes.
     on($('[data-fp-reload]'), 'click', () => {
       if (!current?.url) { say('还没有可刷新的预览页面'); return; }
       void queueNavigate(current.url).catch(() => {});
@@ -1135,16 +1285,25 @@ export async function activate(api) {
       void queueNavigate(value).catch(() => {});
     });
     on(panel, 'keydown', (event) => {
-      if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) { event.preventDefault(); closePanel(); }
+      if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) {
+        event.preventDefault();
+        if (menuPopover && !menuPopover.hidden) {
+          menuPopover.hidden = true;
+          menuToggle?.setAttribute('aria-expanded', 'false');
+          floatMenu?.append(menuPopover);
+        } else closePanel();
+      }
+    });
+    on(panel, 'click', (event) => {
+      if (menuPopover && !menuPopover.hidden && !(event.target instanceof Element && event.target.closest('.frontend-preview-float-menu'))) {
+        menuPopover.hidden = true;
+        menuToggle?.setAttribute('aria-expanded', 'false');
+        floatMenu?.append(menuPopover);
+      }
     });
     api.on('base-ui:panel', (name) => {
       if (name !== 'preview' && panel.open && docked()) closePanel();
     });
-    if (hideHistoryToggle) {
-      on(hideHistoryToggle, 'change', () => {
-        api.updateSettings({ previewHistoryHidden: hideHistoryToggle.checked });
-      });
-    }
     if (autoRouteToggle) {
       on(autoRouteToggle, 'change', () => {
         api.updateSettings({ previewAutoRoute: autoRouteToggle.checked });
@@ -1157,7 +1316,6 @@ export async function activate(api) {
     }
     api.on('settings', () => {
       syncAutoRoute();
-      syncHistorySetting();
       syncAutoRouteSetting();
       refreshBindingsHint();
       renderHistoryTasks();
@@ -1167,7 +1325,6 @@ export async function activate(api) {
     const historyResizeObserver = new ResizeObserver(() => fitHistoryTasks());
     historyResizeObserver.observe(taskList);
     api.cleanup(() => historyResizeObserver.disconnect());
-    syncHistorySetting();
     syncAutoRouteSetting();
     refreshBindingsHint();
     refreshStatus();

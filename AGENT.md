@@ -29,6 +29,8 @@
 | 本机目录 | `plugins/local-files/` |
 | 内置索引、默认启用项 | `catalog.json`、`configs/*.json` |
 
+`plugins/base-ui/` 已按职责拆分：`index.js` 只注册视图、皮肤与 Markdown 扩展，`view.js` 创建共享的 `app` 上下文并组合各模块。`assistant.js` 负责助手流式卡片（文本/思考/结果），`transcript.js` 负责用户与工具消息、媒体预览和历史重放，`dialogs.js` 负责共享对话框与提示表单，`composer.js` 负责附件、斜杠命令与提交，`settings.js` / `mcp-settings.js` 负责设置与远程 MCP，`sessions.js` 负责会话侧栏与导入导出，`toolbar.js` 负责顶栏工具组，`context-usage.js` 负责上下文占用；`markdown.js`、`modalities.js`、`utils.js`、`constants.js`、`model-picker.js` 是纯函数或小组件。新增行为放进对应模块，不要堆回入口文件。
+
 ## 开发约定
 
 - 新增可选功能优先写插件。加入索引只会让它可发现；需要默认启用时再加入对应配置的 `plugins`。不要在核心里静态导入可选插件。
@@ -44,7 +46,7 @@
 按改动选择检查。改 JS 时可执行 `node --check 路径`。涉及界面、插件生命周期、会话、工具或运行环境时，使用浏览器集成测试：
 
 ```powershell
-python -m pip install playwright
+python -m pip install -r tests/requirements.txt
 python tests/browser_smoke.py
 ```
 

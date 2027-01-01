@@ -28,22 +28,15 @@
   box-shadow: none;
 }
 .frontend-preview:not(.is-docked) {
-  --fp-window-width: 750px;
-  --fp-window-height: 550px;
   position: fixed;
   inset: 0;
   z-index: 45;
   margin: auto;
-  width: min(var(--fp-window-width), calc(100vw - 24px));
-  height: min(var(--fp-window-height), calc(100vh - 24px));
-  height: min(var(--fp-window-height), calc(100dvh - 24px));
+  width: min(calc(var(--fp-content-width, 750px) + 2px), calc(100vw - 24px));
+  height: min(calc(var(--fp-content-height, 550px) + var(--fp-chrome-height, 120px)), calc(100vh - 24px));
+  max-width: calc(100vw - 24px);
   max-height: calc(100vh - 24px);
-  max-height: calc(100dvh - 24px);
 }
-.frontend-preview:not(.is-docked)[data-window-size="phone"] { --fp-window-width: 390px; --fp-window-height: 844px; }
-.frontend-preview:not(.is-docked)[data-window-size="tablet"] { --fp-window-width: 768px; --fp-window-height: 1024px; }
-.frontend-preview:not(.is-docked)[data-window-size="laptop"] { --fp-window-width: 1024px; --fp-window-height: 768px; }
-.frontend-preview:not(.is-docked)[data-window-size="desktop"] { --fp-window-width: 1280px; --fp-window-height: 800px; }
 .frontend-preview-head {
   flex: 0 0 auto;
   display: flex;
@@ -58,10 +51,10 @@
 .frontend-preview:not(.is-docked) .frontend-preview-head { cursor: grab; user-select: none; touch-action: none; }
 .frontend-preview:not(.is-docked) .frontend-preview-head:active { cursor: grabbing; }
 .frontend-preview-heading { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.frontend-preview-heading h2 { margin: 0; font-size: 1rem; }
+.frontend-preview-heading h2 { margin: 0; font-size: 1rem; white-space: nowrap; }
 .frontend-preview-status { margin: 0; max-width: 56vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim, #aab3c0); font-size: .78rem; }
 .frontend-preview-status[data-error="true"] { color: var(--red, #ff8b86); }
-.frontend-preview-head-actions { display: flex; gap: 6px; flex: none; }
+.frontend-preview-head-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; }
 .frontend-preview-size {
   flex: none;
   max-width: 140px;
@@ -76,6 +69,11 @@
   cursor: pointer;
 }
 .frontend-preview.is-docked .frontend-preview-size { display: none; }
+/* Compact floating-window chrome so controls wrap cleanly at narrow viewport ratios. */
+.frontend-preview:not(.is-docked) .frontend-preview-head { padding: 8px 10px; gap: 4px 8px; }
+.frontend-preview:not(.is-docked) .frontend-preview-head-actions { gap: 4px; }
+.frontend-preview:not(.is-docked) .frontend-preview-size { max-width: 124px; padding: 4px 4px; }
+.frontend-preview:not(.is-docked) .frontend-preview-button { padding: 5px 8px; }
 .frontend-preview-bar {
   flex: 0 0 auto;
   display: flex;
@@ -117,8 +115,96 @@
   min-height: 0;
   min-width: 0;
   display: flex;
-  overflow: hidden;
+  overflow: visible;
   background: var(--bg-elevated, #171e28);
+}
+/* The stage follows the scaled dimensions while the iframe retains the exact preset viewport.
+   Scaling the iframe (rather than changing its viewport) preserves responsive breakpoints. */
+.frontend-preview:not(.is-docked) .frontend-preview-stage {
+  flex: 0 0 auto;
+  align-self: center;
+  width: var(--fp-content-width, 750px);
+  height: var(--fp-content-height, 550px);
+}
+.frontend-preview:not(.is-docked) .frontend-preview-head { display: none; }
+.frontend-preview-float-menu { display: none; }
+.frontend-preview:not(.is-docked) .frontend-preview-float-menu {
+  position: absolute;
+  z-index: 5;
+  top: 8px;
+  left: 8px;
+  display: block;
+}
+.frontend-preview-menu-button {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid #73809a88;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg-panel, #f5f7fb) 88%, transparent);
+  color: var(--text, #26354b);
+  box-shadow: 0 2px 8px #0002;
+  font: 700 17px/1 system-ui, sans-serif;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+}
+.frontend-preview-menu-button:hover { border-color: var(--accent, #7198d5); }
+.frontend-preview:not(.is-docked) .frontend-preview-bar { cursor: grab; touch-action: none; }
+.frontend-preview:not(.is-docked) .frontend-preview-bar:active { cursor: grabbing; }
+.frontend-preview-menu-popover {
+  position: fixed;
+  z-index: 10000;
+  top: 0;
+  left: 0;
+  display: grid;
+  gap: 9px;
+  min-width: 190px;
+  width: min(250px, calc(100vw - 64px));
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--border-strong, #4a5667);
+  border-radius: 10px;
+  background: var(--bg-panel, #f5f7fb);
+  color: var(--text, #26354b);
+  box-shadow: 0 10px 30px #0003;
+  font: .82rem/1.4 var(--font-sans, system-ui, sans-serif);
+}
+.frontend-preview-menu-popover[hidden] { display: none !important; }
+.frontend-preview-menu-popover > strong { font-size: .9rem; }
+.frontend-preview-menu-popover label { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+.frontend-preview-menu-popover input[type="checkbox"] { margin: 0; accent-color: var(--accent, #7198d5); }
+.frontend-preview-menu-popover .frontend-preview-menu-size-label { display: grid; gap: 4px; }
+.frontend-preview-menu-popover select { max-width: 100%; }
+.frontend-preview-menu-actions { display: flex; gap: 6px; }
+.frontend-preview-menu-actions .frontend-preview-button { flex: 1 1 0; min-width: 0; }
+.frontend-preview:not(.is-docked) .frontend-preview-menu-popover .frontend-preview-tasks:not([hidden]) {
+  display: block;
+  padding: 7px 0 0;
+  border-top: 1px solid var(--border, #303947);
+  background: transparent;
+  cursor: default;
+}
+.frontend-preview:not(.is-docked) .frontend-preview-menu-popover .frontend-preview-task-list {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  max-height: 200px;
+  overflow: auto;
+}
+.frontend-preview:not(.is-docked) .frontend-preview-menu-popover .frontend-preview-task { width: 100%; }
+.frontend-preview:not(.is-docked) .frontend-preview-menu-popover .frontend-preview-task-main { flex: 1 1 auto; width: auto; }
+.frontend-preview:not(.is-docked) .frontend-preview-menu-popover .frontend-preview-task + .frontend-preview-task::before { display: none; }
+.frontend-preview:not(.is-docked) .frontend-preview-frame {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--fp-frame-width, 750px);
+  height: var(--fp-frame-height, 550px);
+  flex: none;
+  transform: scale(var(--fp-frame-scale, 1));
+  transform-origin: top left;
 }
 .frontend-preview-empty {
   margin: auto;
@@ -173,6 +259,8 @@
   background: transparent;
 }
 .frontend-preview-tasks[hidden] { display: none !important; }
+.frontend-preview:not(.is-docked) .frontend-preview-tasks { cursor: grab; }
+.frontend-preview:not(.is-docked) .frontend-preview-tasks:active { cursor: grabbing; }
 .frontend-preview-task-list {
   display: flex;
   align-items: center;
@@ -244,15 +332,7 @@
 .frontend-preview-task-detail[hidden] { display: none !important; }
 .frontend-preview-task-detail-title { color: var(--text, #e6eaf0); font-weight: 600; }
 .frontend-preview-task-detail-url { font-family: var(--font-mono, ui-monospace, Consolas, monospace); }
-.frontend-preview:not(.is-docked) .frontend-preview-tasks { order: 1; border-top: 0; border-bottom: 1px solid var(--border, #303947); }
-.frontend-preview:not(.is-docked) .frontend-preview-bar { order: 2; }
-.frontend-preview:not(.is-docked) .frontend-preview-stage { order: 3; }
 @media (max-width: 640px) {
-  .frontend-preview:not(.is-docked) {
-    width: min(var(--fp-window-width), calc(100vw - 12px));
-    height: min(var(--fp-window-height), calc(100vh - 12px));
-    height: min(var(--fp-window-height), calc(100dvh - 12px));
-  }
   .frontend-preview-head { flex-wrap: wrap; }
   .frontend-preview-status { max-width: 72vw; }
 }

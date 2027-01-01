@@ -12,6 +12,14 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_URL = '/stream-buffer-test/'
 
 PLUGIN_INDEX = r'''export function activate(api) {
+  const unregisterMarkdownExtension = api.service('base-ui/v1')?.registerMarkdownExtension?.(
+    'stream-buffer-test:math',
+    (source, { put }) => source.replace(/\$([^$\n]+)\$/g, (_, value) => put(`<span class="test-math">${value}</span>`)),
+    { priority: 10 },
+  );
+  if (typeof unregisterMarkdownExtension !== 'function') throw new Error('Markdown extension API is unavailable');
+  api.cleanup(unregisterMarkdownExtension);
+
   api.registerCommand('/buffer-check', 'Check streaming render buffering', async (_args, context) => {
     const card = context.view.assistant(true);
     const bodies = api.root.querySelectorAll('.msg-body');
@@ -50,7 +58,17 @@ PLUGIN_INDEX = r'''export function activate(api) {
     const partialText = body4.textContent;
     const partialHtml = body4.innerHTML;
 
-    window.__bufferResult = { immediateText, trailingText, finishedText, immediateThinking, trailingThinking, partialHeading, partialText, partialHtml };
+    const card5 = context.view.assistant(true);
+    const bodies5 = api.root.querySelectorAll('.msg-body');
+    const body5 = bodies5[bodies5.length - 1];
+    card5.delta('前 $x+1$ 中 **粗体** 后');
+    card5.finish();
+    const mathNode = body5.querySelector('.test-math');
+    const mathCount = body5.querySelectorAll('.test-math').length;
+    const mathText = mathNode?.textContent || '';
+    const strongText = body5.querySelector('strong')?.textContent || '';
+
+    window.__bufferResult = { immediateText, trailingText, finishedText, immediateThinking, trailingThinking, partialHeading, partialText, partialHtml, mathCount, mathText, strongText };
     return JSON.stringify(window.__bufferResult);
   }, { managesTask: true });
 }'''
@@ -103,6 +121,8 @@ def main():
         assert result['trailingThinking'] == 100, result
         assert result['partialHeading'] == '标题', result
         assert '正文' in result['partialText'], result
+        assert result['mathCount'] == 1 and result['mathText'] == 'x+1', result
+        assert result['strongText'] == '粗体', result
         expect(field).to_be_enabled()
 
         page.locator('#btn-settings').click()
@@ -124,6 +144,8 @@ def main():
         assert result['trailingThinking'] == 100, result
         assert result['partialHeading'] == '标题', result
         assert '正文' in result['partialText'], result
+        assert result['mathCount'] == 1 and result['mathText'] == 'x+1', result
+        assert result['strongText'] == '粗体', result
 
         # Buffered multi-line chunks must still keep the transcript pinned to the bottom.
         settings = page.evaluate("JSON.parse(localStorage.getItem('lapis-doit_settings_v1'))")

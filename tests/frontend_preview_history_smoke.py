@@ -84,30 +84,35 @@ def main():
         # Floating window: narrower space keeps shrinking entries and pruning the oldest history.
         page.locator('[data-fp-mode]').click()
         expect(page.locator('[data-fp-mode]')).to_have_text('标签页')
+        page.locator('[data-fp-menu-toggle]').click()
+        expect(page.locator('[data-fp-menu-popover]')).to_be_visible()
         page.wait_for_function("(count) => document.querySelectorAll('.frontend-preview-task').length < count", arg=docked['count'])
         floating = page.evaluate(SNAPSHOT)
         assert_fits(floating, urls)
         assert floating['count'] < docked['count'], floating
 
-        # Phone-size floating window: the tighter width triggers pruning again.
-        page.locator('[data-fp-size]').select_option('phone')
+        # Changing the iframe preset must not move or resize the fixed menu history list.
+        page.locator('[data-fp-menu-size]').select_option('phone')
         expect(page.locator('.frontend-preview')).to_have_attribute('data-window-size', 'phone')
-        page.wait_for_function("(count) => document.querySelectorAll('.frontend-preview-task').length < count", arg=floating['count'])
         phone = page.evaluate(SNAPSHOT)
         assert_fits(phone, urls)
-        assert phone['count'] < floating['count'], phone
+        assert phone['count'] == floating['count'], (floating, phone)
+        assert phone['widths'] == floating['widths'], (floating, phone)
 
-        # Widening the window lets entries grow again but does not restore pruned history.
-        page.locator('[data-fp-size]').select_option('default')
+        # Changing back to default preserves the menu history list and its entries.
+        page.locator('[data-fp-menu-size]').select_option('default')
         expect(page.locator('.frontend-preview')).to_have_attribute('data-window-size', 'default')
-        page.wait_for_function("() => document.querySelectorAll('.frontend-preview-task-main')[0]?.getBoundingClientRect().width > 100")
+        page.wait_for_function("() => document.querySelectorAll('.frontend-preview-task-main')[0]?.getBoundingClientRect().width > 70")
         wider = page.evaluate(SNAPSHOT)
         assert_fits(wider, urls)
         assert wider['count'] == phone['count'], wider
 
-        page.locator('[data-fp-mode]').click()
+        page.locator('[data-fp-menu-mode]').click()
         expect(page.locator('[data-fp-mode]')).to_have_text('小窗')
-        page.wait_for_function("() => document.querySelectorAll('.frontend-preview-task-main')[0]?.getBoundingClientRect().width > 140")
+        expect(page.locator('[data-fp-menu-popover]')).to_be_hidden()
+        expect(page.locator('[data-fp-tasks]')).to_be_attached()
+        assert page.locator('[data-fp-tasks]').evaluate('el => el.parentElement.classList.contains("frontend-preview")')
+        page.wait_for_function("() => document.querySelectorAll('.frontend-preview-task-main')[0]?.getBoundingClientRect().width > 120")
         docked_again = page.evaluate(SNAPSHOT)
         assert_fits(docked_again, urls)
         assert docked_again['count'] == phone['count'], docked_again
