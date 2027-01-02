@@ -27,12 +27,48 @@ function isAbortError(error, signal, deadline) {
   return null;
 }
 
-export async function fetchText(api, value, { signal, timeout = 8000 } = {}) {
+function normalizeHeaders(value) {
+  const pairs = [];
+  if (value == null) return pairs;
+  try {
+    if (Array.isArray(value)) {
+      for (const entry of value) {
+        if (!Array.isArray(entry) || entry.length !== 2) throw new Error('请求头数组项应为 [name, value]');
+        pairs.push([String(entry[0]), String(entry[1])]);
+      }
+    } else if (typeof value === 'object') {
+      for (const [name, headerValue] of Object.entries(value)) {
+        if (headerValue == null) continue;
+        pairs.push([name, String(headerValue)]);
+      }
+    } else {
+      throw new Error('请求头必须是对象或 [name, value] 数组');
+    }
+    new Headers(pairs);
+  } catch (error) {
+    if (String(error?.message || '').startsWith('请求头')) throw error;
+    throw new Error(`无效的请求头：${error.message}`);
+  }
+  return pairs;
+}
+
+export async function fetchText(api, value, { method = 'GET', headers, body, signal, timeout = 8000 } = {}) {
   const { requestUrl, checkUrl } = resolveRequest(api, value);
+  const requestMethod = typeof method === 'string' && method.trim() ? method.trim().toUpperCase() : 'GET';
+  const requestHeaders = normalizeHeaders(headers);
+  let requestBody;
+  if (body !== undefined && body !== null) {
+    if (typeof body !== 'string') throw new Error('请求正文必须是字符串');
+    if (requestMethod === 'GET' || requestMethod === 'HEAD') {
+      if (body !== '') throw new Error(`${requestMethod} 请求不能包含请求正文`);
+    } else requestBody = body;
+  }
   const deadline = AbortSignal.timeout(timeout);
   const bound = signal ? AbortSignal.any([signal, deadline]) : deadline;
   try {
-    const init = { credentials: 'omit', redirect: 'error', signal: bound, allowProxy: true };
+    const init = { method: requestMethod, credentials: 'omit', redirect: 'error', signal: bound, allowProxy: true };
+    if (requestHeaders.length) init.headers = requestHeaders;
+    if (requestBody !== undefined) init.body = requestBody;
     const res = typeof api.fetch === 'function'
       ? await api.fetch(requestUrl, init, {
         kind: 'web-fetch',
@@ -69,7 +105,7 @@ export async function fetchResponse(api, request, { signal, kind = 'js-sandbox' 
   const method = typeof request.method === 'string' && request.method ? request.method.toUpperCase() : 'GET';
   const init = {
     method,
-    headers: Array.isArray(request.headers) ? request.headers : [],
+    headers: normalizeHeaders(request.headers),
     credentials: typeof request.credentials === 'string' ? request.credentials : 'same-origin',
     redirect: typeof request.redirect === 'string' ? request.redirect : 'follow',
     allowProxy: true,

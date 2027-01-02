@@ -248,7 +248,7 @@ api.registerTool({
   - 支持 `meta.kind` 过滤（`kinds` 仅过滤 `http` 作用域，内置调用包括 `'model:list'`、`'model:chat'`、`'web-fetch'`、`'js-sandbox'`、`'mcp'`）、`meta.bypassInterceptors === true` 跳过拦截器、以及基于 `meta._activeInterceptors` 的重入保护。
   - 拦截器不调用 `next()` 而直接返回 `Response` 时会短路真实网络请求。
   - **安全不变量**：原生 `fetch()` 发出前宿主始终校验 `httpUrl(ctx.url)` 并执行原始 `meta.validateUrl?.(finalUrl)`（不可被拦截器从 `ctx.meta` 删除）。`plugins/network.js` 通过 `validateUrl` 在拦截器改写 URL 后再次校验工作区网络白名单，防止绕过；`allowProxy` 请求的代理 URL 改写发生在 `validateUrl` 之后，白名单仍按原始目标地址校验。
-  - 模型 API 调用（`model:list`、`model:chat`）不传 `allowProxy`，始终直连，不经过 `http` 拦截器与代理；沙盒 `fetch` 和 `web_fetch` 会传 `allowProxy: true`；JSZip 加载直连；MCP 按每个服务器配置的 `allowProxy`（默认 `false`）传入。`settings.mcpServers` 的每一项可包含 `{ name?, url, headers?, allowProxy? }`，其中 `allowProxy` 仅接受布尔值。
+  - 模型 API 调用（`model:list`、`model:chat`）不传 `allowProxy`，始终直连，不经过 `http` 拦截器与代理；沙盒 `fetch` 和 `web-fetch` 插件的网络工具（`cat_url`、`web_fetch`、`download_url`）会传 `allowProxy: true`；JSZip 加载直连；MCP 按每个服务器配置的 `allowProxy`（默认 `false`）传入。`settings.mcpServers` 的每一项可包含 `{ name?, url, headers?, allowProxy? }`，其中 `allowProxy` 仅接受布尔值。
 - **`model` 拦截器**：在 `context-manager` 准备完消息后、`provider.streamChat` 前执行，`ctx` 为 `{ provider, settings, systemPrompt, messages, tools, headers, extraBody, signal, meta }`。`headers` 与 `extraBody` 会透传给提供商；不调用 `next()` 并直接返回 `{ content, thinking, tool_calls, images, usage }` 时会短路请求并同步驱动 UI 思考/流式回调。
 - **`tool` 拦截器**：在解析完参数后、**工具审批弹窗之前**执行，`ctx` 为 `{ name, callId, args, summary, approval, signal, meta }`。前段可改写 `args` / `summary` 或把 `approval` 升级为 `true`（若工具本身 `approval: true` 则不可降级为 `false`）；用户审批看到的是最终 `ctx.args`；后段可转换工具返回值。
 

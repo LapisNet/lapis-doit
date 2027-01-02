@@ -134,6 +134,11 @@ def main():
         page.locator('#btn-stop').dispatch_event('click')
         expect(page.locator('.tool-output').last).to_contain_text('abort', ignore_case=True)
         page.route(base + '/public.txt', lambda route: respond(route, 'network result', 'text/plain'))
+        def echo_request(route):
+            request = route.request
+            respond(route, f"{request.method} {request.headers.get('x-test', '')} {request.post_data or ''}", 'text/plain')
+        page.route(base + '/echo', echo_request)
+        page.route(base + '/file.txt', lambda route: respond(route, 'file-bytes', 'text/plain'))
         send('!console.log(await (await fetch("' + base + '/public.txt")).text())')
         expect(page.locator('.tool-output').last).to_contain_text('network result')
         send('!try { await globalThis.fetch("' + base + '/blocked-direct") } catch (e) { console.log("blocked:", e.name) }')
@@ -237,13 +242,29 @@ def main():
                 respond(route, 'data: ' + json.dumps({'choices': [{'delta': {'content': 'Separate conversation'}}]}) + '\n\n', 'text/event-stream')
                 return
             if request['messages'][-1]['role'] == 'tool':
-                expected = {'Fetch this page': 'HTTP 200\n\nnetwork result', 'Fetch blocked page': '网络白名单不允许访问'}.get(user_text, 'model runner: hello')
-                assert expected in request['messages'][-1]['content']
-                delta = {'content': user_text + ' complete' if user_text.startswith('Fetch') else 'The workspace contains demo.txt.'}
+                tool_content = request['messages'][-1]['content']
+                if user_text == 'Fetch this page':
+                    assert 'HTTP 200\n\nnetwork result' in tool_content, tool_content
+                elif user_text == 'Fetch blocked page':
+                    assert '网络白名单不允许访问' in tool_content, tool_content
+                elif user_text == 'Custom POST':
+                    assert 'HTTP 200' in tool_content and 'POST abc {"a":1}' in tool_content, tool_content
+                elif user_text == 'Download file':
+                    assert 'Saved 10 bytes to /workspace/downloaded.txt' in tool_content, tool_content
+                else:
+                    assert 'model runner: hello' in tool_content, tool_content
+                delta = {'content': user_text + ' complete' if user_text.startswith('Fetch') or user_text in ('Custom POST', 'Download file') else 'The workspace contains demo.txt.'}
             else:
-                assert {'run_js', 'web_fetch'} <= {tool['function']['name'] for tool in request['tools']}
-                name, args = ('web_fetch', {'url': base + '/public.txt'}) if user_text.startswith('Fetch') else (
-                    'run_js', {'code': 'console.log("model runner:", await fs.readFile("demo.txt"))'})
+                tool_names = {tool['function']['name'] for tool in request['tools']}
+                assert {'run_js', 'cat_url', 'web_fetch', 'download_url'} <= tool_names
+                if user_text.startswith('Fetch'):
+                    name, args = 'cat_url', {'url': base + '/public.txt'}
+                elif user_text == 'Custom POST':
+                    name, args = 'web_fetch', {'url': base + '/echo', 'method': 'POST', 'headers': {'X-Test': 'abc', 'Content-Type': 'application/json'}, 'body': '{"a":1}'}
+                elif user_text == 'Download file':
+                    name, args = 'download_url', {'url': base + '/file.txt', 'path': 'downloaded.txt'}
+                else:
+                    name, args = 'run_js', {'code': 'console.log("model runner:", await fs.readFile("demo.txt"))'}
                 delta = {'tool_calls': [{'index': 0, 'id': 'call_' + str(len(request['messages'])), 'function': {'name': name, 'arguments': json.dumps(args)}}]}
             respond(route, 'data: ' + json.dumps({'choices': [{'delta': delta}]}) + '\n\ndata: [DONE]\n\n', 'text/event-stream')
 
@@ -316,7 +337,7 @@ def main():
         page.reload()
         note('The workspace contains demo.txt.')
         expect(page.locator('.tool-card').filter(has_text='model runner: hello')).to_have_count(1)
-        fetch_cards = page.locator('.tool-card').filter(has=page.get_by_text('web_fetch', exact=True))
+        fetch_cards = page.locator('.tool-card').filter(has=page.get_by_text('cat_url', exact=True))
         expect(fetch_cards.first.locator('.tool-output')).to_contain_text('network result')
         expect(fetch_cards.last.locator('.tool-bullet')).to_have_class('tool-bullet error')
         expect(page.locator('.tool-card').filter(has_text='blocked: TypeError')).to_have_count(1)
@@ -353,6 +374,14 @@ def main():
         page.locator('[data-network-proxy]').fill('')
         page.locator('[data-network-save]').click()
         page.locator('#btn-close-settings').click()
+
+        send('Custom POST')
+        note('Custom POST complete')
+        send('Download file')
+        note('Download file complete')
+        send('!console.log(await fs.readFile("downloaded.txt"))')
+        expect(page.locator('.tool-output').last).to_contain_text('file-bytes')
+        send('!await fs.deleteFile("downloaded.txt")')
 
         page.locator('#btn-new-session').click()
         expect(page.locator('#welcome-banner')).to_be_visible()
