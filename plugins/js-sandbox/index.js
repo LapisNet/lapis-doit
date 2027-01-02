@@ -1,6 +1,6 @@
 import { workspaceFileLimit, workspaceFiles } from '../workspace.js';
 import { loadJSZipSource } from '../jszip.js';
-import { fetchText } from '../network.js';
+import { fetchResponse } from '../network.js';
 
 const STARTUP_MS = 5000;
 const EXECUTION_MS = 10000;
@@ -132,7 +132,7 @@ export function activate(api) {
         return name.trim();
       };
       const handleOp = async (op, args = []) => {
-        if (op === 'fetch') return await fetchText(api, args[0], { signal: bound });
+        if (op === 'fetch') return await fetchResponse(api, args[0], { signal: bound });
         if (op === 'jszip:source') return await loadJSZipSource(api.fetch ? api.fetch.bind(api) : globalThis.fetch);
         if (op === 'sw:ready') {
           if (!api.serviceWorker?.supported) throw new Error('当前环境不支持 Service Worker（需要 HTTPS 或 localhost）');
@@ -244,7 +244,7 @@ export function activate(api) {
 
   api.registerRuntime('js-sandbox', {
     label: 'JavaScript', language: 'javascript', example: '!console.log(await fs.listFiles())',
-    instructions: 'run_js runs in a browser Worker, not Node.js or Bash. Pass a JavaScript function body (no Markdown fences); top-level await is supported. No Node built-ins (node:fs, path, process, Buffer), npm, or DOM. Use the injected async fs API for text in /workspace, e.g. console.log(await fs.readFile("src/app.js")); use env.NAME for workspace variables, not process.env. fetch(url) follows workspace network settings. Reusable JS files in /workspace can be loaded with await require("./helper.js"); require is async, paths resolve from /workspace or the requiring file, and modules use CommonJS module.exports / exports. Also available: JSZip (or await require("jszip")) and serviceWorker (alias sw).register(name, { prefix, fetch, priority? }) for Service Worker routes backed by this sandbox; route handlers may return a Response or { status, headers, body }.',
+    instructions: 'run_js runs in a browser Worker, not Node.js or Bash. Pass a JavaScript function body (no Markdown fences); top-level await is supported. No Node built-ins (node:fs, path, process, Buffer), npm, or DOM. Use the injected async fs API for text in /workspace, e.g. console.log(await fs.readFile("src/app.js")); use env.NAME for workspace variables, not process.env. fetch(url, init?) follows the browser Fetch API, returns a Response, and obeys workspace network policy and proxy settings. Reusable JS files in /workspace can be loaded with await require("./helper.js"); require is async, paths resolve from /workspace or the requiring file, and modules use CommonJS module.exports / exports. Also available: JSZip (or await require("jszip")) and serviceWorker (alias sw).register(name, { prefix, fetch, priority? }) for Service Worker routes backed by this sandbox; route handlers may return a Response or { status, headers, body }.',
     run, ...files,
   });
 }

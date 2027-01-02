@@ -45,7 +45,7 @@ export const normalizeMcpServers = (servers) => {
     if (legacyToken && !Object.keys(headers).some((headerName) => headerName.toLowerCase() === 'authorization')) {
       headers.Authorization = legacyToken.startsWith('Bearer ') ? legacyToken : `Bearer ${legacyToken}`;
     }
-    result.push({ name, url, headers });
+    result.push({ name, url, headers, ...(server.allowProxy === true ? { allowProxy: true } : {}) });
   }
   return result;
 };
@@ -71,9 +71,10 @@ export const toolFunctionName = (serverName, toolName) => {
 };
 
 export function activate(api) {
-  const fetcher = typeof api.fetch === 'function'
-    ? (target, init) => api.fetch(target, init, { kind: 'mcp' })
-    : undefined;
+  const baseFetcher = typeof api.fetch === 'function' ? api.fetch.bind(api) : null;
+  const fetcherFor = (config) => (baseFetcher
+    ? (target, init) => baseFetcher(target, { ...(init || {}), allowProxy: config.allowProxy === true }, { kind: 'mcp' })
+    : undefined);
   let servers = [];
   let statuses = [];
   let generation = 0;
@@ -86,7 +87,7 @@ export function activate(api) {
     const controller = new AbortController();
     pending = controller;
     const settled = await Promise.all(normalized.map(async (config) => {
-      const client = new NativeMCPClient(fetcher);
+      const client = new NativeMCPClient(fetcherFor(config));
       client.configure(config.url, config.headers);
       try {
         const tools = await client.connect(controller.signal);

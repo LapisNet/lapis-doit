@@ -94,6 +94,8 @@ def main():
         rows.nth(0).locator('[data-mcp-url]').fill(base + '/mock-mcp/alpha')
         expect(rows.nth(0).locator('[data-mcp-token]')).to_have_count(0)
         rows.nth(0).locator('[data-mcp-headers]').fill('Authorization: Bearer alpha-token\nX-Tenant: alpha-team')
+        expect(rows.nth(0).locator('[data-mcp-allow-proxy]')).not_to_be_checked()
+        rows.nth(0).locator('[data-mcp-allow-proxy]').check()
         page.locator('#btn-add-mcp-server').click()
         expect(rows).to_have_count(2)
         rows.nth(1).locator('[data-mcp-name]').fill('beta')
@@ -108,7 +110,7 @@ def main():
         saved = page.evaluate("JSON.parse(localStorage.getItem('lapis-doit_settings_v1'))")
         assert saved['baseUrl'] == base + '/api' and saved['model'] == 'stub-model', saved
         assert saved['mcpServers'] == [
-            {'name': 'alpha', 'url': base + '/mock-mcp/alpha', 'headers': {'Authorization': 'Bearer alpha-token', 'X-Tenant': 'alpha-team'}},
+            {'name': 'alpha', 'url': base + '/mock-mcp/alpha', 'headers': {'Authorization': 'Bearer alpha-token', 'X-Tenant': 'alpha-team'}, 'allowProxy': True},
             {'name': 'beta', 'url': base + '/mock-mcp/beta', 'headers': {'X-API-Key': 'beta-key'}},
         ], saved
 
@@ -129,6 +131,8 @@ def main():
         expect(rows.nth(1).locator('[data-mcp-url]')).to_have_value(base + '/mock-mcp/beta')
         expect(rows.nth(0).locator('[data-mcp-headers]')).to_have_value('Authorization: Bearer alpha-token\nX-Tenant: alpha-team')
         expect(rows.nth(1).locator('[data-mcp-headers]')).to_have_value('X-API-Key: beta-key')
+        expect(rows.nth(0).locator('[data-mcp-allow-proxy]')).to_be_checked()
+        expect(rows.nth(1).locator('[data-mcp-allow-proxy]')).not_to_be_checked()
         page.locator('#btn-close-settings').click()
         expect(page.locator('#settings-dialog')).to_be_hidden()
 

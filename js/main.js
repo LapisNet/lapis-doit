@@ -64,6 +64,12 @@ function status(message, error = false) {
   result.toggleAttribute('data-error', error);
 }
 
+function progress(message) {
+  const startup = shell.querySelector('.lapis-doit-startup-status');
+  if (startup) startup.textContent = message;
+  status(message);
+}
+
 function updateDraft() {
   const count = pending.size + addedSources.size + Number(runtimeChoice !== undefined);
   byId('discard').hidden = !count;
@@ -165,10 +171,10 @@ async function change(next, preferred = []) {
   if (loading || active?.agent.busy) throw new Error('请等待当前操作完成');
   loading = true;
   active?.agent.setPaused(true);
-  status('正在加载…');
+  progress('正在加载…');
   let staged;
   try {
-    staged = await host.stage(next, preferred);
+    staged = await host.stage(next, preferred, progress);
     next = {
       ...next,
       approved: staged.approved,
@@ -279,6 +285,7 @@ byId('git-remove').onclick = () => {
 };
 
 try {
+  progress(`正在加载插件目录 ${new URL(catalogUrl).pathname.split('/').pop() || 'catalog.json'}…`);
   catalog = await readAsset(catalogUrl);
   for (const type of ['configs', 'plugins']) byId(type).append(...Object.keys(catalog[type]).map((id) => new Option(id, id)));
   const mirror = localStorage.getItem(MIRROR) || '';

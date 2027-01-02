@@ -69,16 +69,15 @@
 .environment-files-mime { min-width: 0; overflow: hidden; color: var(--text-dim, #aab3c0); font-size: .76rem; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
 .environment-files-rename { flex: 1; }
 .environment-files-menu { position: relative; justify-self: center; width: 32px; text-align: center; }
-.environment-files-menu > summary { display: grid; place-items: center; list-style: none; border-radius: 7px; padding: 5px 0; cursor: pointer; }
-.environment-files-menu > summary svg { stroke-width: 3.5; }
-.environment-files-menu > summary::-webkit-details-marker { display: none; }
-.environment-files-menu[open] { z-index: 4; }
-.environment-files-menu[open] > summary { background: color-mix(in srgb, var(--accent, #7198d5) 9%, transparent); }
-.environment-files-menu-items { position: absolute; top: 28px; right: 0; z-index: 8; display: flex; flex-direction: column; min-width: 130px; padding: 4px; border: 1px solid var(--border, #303947); border-radius: 9px; background: var(--bg-elevated, #171e28); box-shadow: 0 8px 24px #0004; }
-.environment-files-view .environment-files-menu-items > button { display: flex; align-items: center; gap: 8px; border: 0; border-radius: 5px; padding: 7px 10px; background: transparent; white-space: nowrap; }
-.environment-files-menu-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); width: min(280px, 98cqi); box-sizing: border-box; gap: 2px; }
-.environment-files-menu-grid { right: 0; }
-.environment-files-view .environment-files-menu-grid > button { flex-direction: column; padding: 8px 0; gap: 4px; font-size: 12px; }
+.environment-files-menu-trigger { display: grid; place-items: center; width: 32px; border: 0 !important; border-radius: 7px; padding: 5px 0 !important; color: var(--text, #e6eaf0); background: transparent !important; cursor: pointer; transition: background .16s ease !important; }
+.environment-files-menu-trigger svg { stroke-width: 3.5; }
+.environment-files-menu > .environment-files-menu-items { position: absolute; top: 0; right: 100%; z-index: 8; display: flex; flex-direction: column; min-width: 130px; padding: 4px; border: 1px solid var(--border, #303947); border-radius: 9px; background: var(--bg-elevated, #171e28); box-shadow: 0 8px 24px #0004; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .16s ease, visibility .16s ease !important; }
+.environment-files-menu:hover, .environment-files-menu:focus-within { z-index: 4; }
+.environment-files-menu:hover > .environment-files-menu-trigger, .environment-files-menu:focus-within > .environment-files-menu-trigger { background: color-mix(in srgb, var(--accent, #7198d5) 9%, transparent) !important; }
+.environment-files-menu:hover > .environment-files-menu-items, .environment-files-menu:focus-within > .environment-files-menu-items { opacity: 1; visibility: visible; pointer-events: auto; }
+.environment-files-view .environment-files-menu-items > button, .environment-files-menu-items > button { display: flex; align-items: center; gap: 8px; border: 0; border-radius: 5px; padding: 7px 10px; color: var(--text, #e6eaf0); background: transparent; white-space: nowrap; }
+.environment-files-menu > .environment-files-menu-items.environment-files-menu-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); width: min(280px, 98cqi); box-sizing: border-box; gap: 2px; }
+.environment-files-menu-grid > button { flex-direction: column; padding: 8px 0; gap: 4px; font-size: 12px; }
 .environment-files-menu-items > button:hover { background: var(--accent-soft, #397bd722); }
 .environment-files-preview[hidden] { display: none !important; }
 .environment-files-preview { display: flex; flex-direction: column; }
@@ -179,6 +178,7 @@
 @media (max-width: 760px) {
   .environment-files-view { padding: 12px; }
   .environment-files-entry { grid-template-columns: minmax(0, 1fr) minmax(70px, 110px) 38px; }
-  .environment-files-content, .environment-files-content:has(.environment-files-preview:not([hidden])) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+  .environment-files-content { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .environment-files-content:has(.environment-files-preview:not([hidden])) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
   .environment-files-preview[hidden] { display: none; }
 }

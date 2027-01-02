@@ -17,6 +17,7 @@
     </div>
   </header>
   <form class="frontend-preview-bar" data-fp-form>
+    <button type="button" class="frontend-preview-button frontend-preview-bar-close" data-fp-bar-close aria-label="关闭预览" title="关闭预览">×</button>
     <input class="frontend-preview-address" data-fp-address type="text" inputmode="url" autocomplete="off" spellcheck="false" aria-label="预览路径或 URL" placeholder="输入工作区路径、已绑定路由或 URL">
     <button type="submit" class="frontend-preview-button frontend-preview-go" data-fp-go>打开</button>
     <button type="button" class="frontend-preview-button" data-fp-reload>刷新</button>
@@ -35,7 +36,7 @@
     <div class="frontend-preview-float-menu" data-fp-float-menu>
       <button type="button" class="frontend-preview-menu-button" data-fp-menu-toggle aria-expanded="false" aria-label="预览窗口菜单" title="预览窗口菜单">☰</button>
       <div class="frontend-preview-menu-popover" data-fp-menu-popover hidden>
-        <strong>预览窗口</strong>
+        <strong class="frontend-preview-menu-drag-handle" data-fp-menu-drag-handle>预览窗口</strong>
         <label class="frontend-preview-menu-size-label">iframe 尺寸
           <select data-fp-menu-size aria-label="iframe 预设尺寸">
             <option value="default">默认 750×550</option>

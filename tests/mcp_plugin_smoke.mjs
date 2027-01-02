@@ -22,7 +22,7 @@ const mockFetch = async (url, init) => {
   const body = JSON.parse(init.body);
   const headers = new Headers(init.headers);
   calls.push({
-    url, method: body.method, name: body.params?.name,
+    url, method: body.method, name: body.params?.name, allowProxy: init.allowProxy,
     auth: headers.get('authorization'), tenant: headers.get('x-tenant'), apiKey: headers.get('x-api-key'),
   });
   if (failUrls.has(url)) return new Response('offline', { status: 503 });
@@ -60,6 +60,9 @@ assert.deepEqual(normalizeMcpServers([{ url: 'https://c.example/mcp', token: 'ig
   'X-API-Key': 'key', Authorization: 'Basic abc',
 });
 assert.deepEqual(normalizeMcpServers([{ url: 'http://127.0.0.1:8080/mcp' }, { url: 'https://localhost:3000/mcp' }]).map((server) => server.name), ['mcp1', 'localhost']);
+assert.deepEqual(normalizeMcpServers([{ name: 'Proxy', url: 'https://proxy.example/mcp', allowProxy: true }]), [
+  { name: 'Proxy', url: 'https://proxy.example/mcp', headers: {}, allowProxy: true },
+]);
 assert.deepEqual(serversFromSettings({ mcpUrl: 'https://legacy.example/mcp', mcpToken: ' old ' }), [
   { name: 'legacy', url: 'https://legacy.example/mcp', headers: { Authorization: 'Bearer old' } },
 ]);
@@ -73,7 +76,7 @@ assert.equal(serversFromSettings({ mcpServers: [{ name: 'alpha', url: 'https://a
 // Two servers connect at once and both contribute tools.
 const result = await mcp.connectAll([
   { name: 'alpha', url: 'https://alpha.example/mcp', token: 'alpha-secret', headers: { 'X-Tenant': 'alpha-team' } },
-  { name: 'beta', url: 'https://beta.example/mcp', headers: { Authorization: 'Bearer beta-secret', 'X-API-Key': 'beta-key' } },
+  { name: 'beta', url: 'https://beta.example/mcp', allowProxy: true, headers: { Authorization: 'Bearer beta-secret', 'X-API-Key': 'beta-key' } },
 ]);
 assert.equal(result.stale, undefined);
 assert.equal(result.totalTools, 3);
@@ -93,6 +96,8 @@ assert.equal(calls.find((call) => call.url === 'https://alpha.example/mcp').auth
 assert.equal(calls.find((call) => call.url === 'https://alpha.example/mcp').tenant, 'alpha-team');
 assert.equal(calls.find((call) => call.url === 'https://beta.example/mcp').auth, 'Bearer beta-secret');
 assert.equal(calls.find((call) => call.url === 'https://beta.example/mcp').apiKey, 'beta-key');
+assert.equal(calls.find((call) => call.url === 'https://alpha.example/mcp').allowProxy, false);
+assert.ok(calls.filter((call) => call.url === 'https://beta.example/mcp').every((call) => call.allowProxy === true));
 assert.match(commands['/mcp'](), /alpha \(https:\/\/alpha\.example\/mcp\)[\s\S]*search[\s\S]*beta \(https:\/\/beta\.example\/mcp\)[\s\S]*echo/);
 
 // One failing server leaves the other server's tools available.
@@ -127,7 +132,13 @@ const parsed = parseConfig({
 });
 assert.deepEqual(parsed.settings.mcpServers, [{ name: 'alpha', url: 'https://alpha.example/mcp' }]);
 assert.equal(parsed.settings.mcpToken, undefined);
+const parsedProxy = parseConfig({
+  apiVersion: 1, plugins: [],
+  settings: { mcpServers: [{ name: 'alpha', url: 'https://alpha.example/mcp', allowProxy: true, token: 'must-not-leak', headers: { 'X-Secret': 'must-not-leak' } }] },
+});
+assert.deepEqual(parsedProxy.settings.mcpServers, [{ name: 'alpha', url: 'https://alpha.example/mcp', allowProxy: true }]);
 assert.throws(() => parseConfig({ apiVersion: 1, plugins: [], settings: { mcpServers: [{ url: 42 }] } }), /mcpServers/);
+assert.throws(() => parseConfig({ apiVersion: 1, plugins: [], settings: { mcpServers: [{ url: 'https://a.example/mcp', allowProxy: 'yes' }] } }), /mcpServers/);
 
 // Mounted hook connects configured servers.
 settings = { mcpServers: [{ name: 'alpha', url: 'https://alpha.example/mcp' }, { name: 'beta', url: 'https://beta.example/mcp' }], mcpUrl: '', mcpToken: '' };

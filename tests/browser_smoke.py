@@ -4,6 +4,7 @@ import http.server
 import json
 import os
 import re
+import urllib.parse
 from pathlib import Path
 import threading
 
@@ -133,7 +134,7 @@ def main():
         page.locator('#btn-stop').dispatch_event('click')
         expect(page.locator('.tool-output').last).to_contain_text('abort', ignore_case=True)
         page.route(base + '/public.txt', lambda route: respond(route, 'network result', 'text/plain'))
-        send('!console.log((await fetch("' + base + '/public.txt")).text)')
+        send('!console.log(await (await fetch("' + base + '/public.txt")).text())')
         expect(page.locator('.tool-output').last).to_contain_text('network result')
         send('!try { await globalThis.fetch("' + base + '/blocked-direct") } catch (e) { console.log("blocked:", e.name) }')
         expect(page.locator('.tool-output').last).to_contain_text('blocked: TypeError')
@@ -307,7 +308,7 @@ def main():
         page.route(base + '/next/banner.html', lambda route: respond(route, '<p id="banner">Custom layout</p>', 'text/html'))
         send('/config load ' + base + '/next/')
         expect(page.locator('#banner')).to_be_visible()
-        send('!console.log(env.MODE, (await fetch("' + base + '/public.txt")).text, await fs.listFiles())')
+        send('!console.log(env.MODE, await (await fetch("' + base + '/public.txt")).text(), await fs.listFiles())')
         expect(page.locator('.tool-output').last).to_contain_text('demo network result []')
         send('/config reset')
         expect(page.locator('#banner')).to_have_count(0)
@@ -325,8 +326,33 @@ def main():
         page.locator('[data-network-save]').click()
         expect(page.locator('[data-network-status]')).to_contain_text('1 个来源')
         page.locator('#btn-close-settings').click()
-        send('!console.log((await fetch("' + base + '/public.txt")).text)')
+        send('!console.log(await (await fetch("' + base + '/public.txt")).text())')
         expect(page.locator('.tool-output').last).to_contain_text('network result')
+
+        proxied = []
+        def proxy_route(route):
+            proxied.append(route.request.url)
+            respond(route, 'proxy result', 'text/plain')
+        page.route(base + '/proxy/**', proxy_route)
+        page.locator('#btn-settings').click()
+        page.locator('[data-network-proxy]').fill(base + '/proxy/{url}')
+        page.locator('[data-network-save]').click()
+        expect(page.locator('[data-network-status]')).to_contain_text('已设置代理')
+        page.locator('#btn-close-settings').click()
+        send('!console.log(await (await fetch("' + base + '/public.txt")).text())')
+        expect(page.locator('.tool-output').last).to_contain_text('proxy result')
+        assert proxied[-1] == base + '/proxy/' + base + '/public.txt', proxied
+        page.locator('#btn-settings').click()
+        page.locator('[data-network-proxy]').fill(base + '/proxy/?url={urlEncoded}')
+        page.locator('[data-network-save]').click()
+        page.locator('#btn-close-settings').click()
+        send('!console.log(await (await fetch("' + base + '/public.txt")).text())')
+        expect(page.locator('.tool-output').last).to_contain_text('proxy result')
+        assert proxied[-1] == base + '/proxy/?url=' + urllib.parse.quote(base + '/public.txt', safe=''), proxied
+        page.locator('#btn-settings').click()
+        page.locator('[data-network-proxy]').fill('')
+        page.locator('[data-network-save]').click()
+        page.locator('#btn-close-settings').click()
 
         page.locator('#btn-new-session').click()
         expect(page.locator('#welcome-banner')).to_be_visible()
@@ -808,8 +834,8 @@ def run_upgrade_checks(browser, base, root, respond):
         if 'MODEL_INTERCEPT_TEST' in text:
             assert 'INJECTED_SYSTEM' in payload['messages'][0]['content'], payload['messages'][0]['content']
             assert any('USER_SUFFIX' in str(m.get('content', '')) for m in payload['messages'] if m['role'] == 'user')
-            assert headers.get('x-test-intercepted') == 'yes', headers
-            assert payload.get('custom_flag') is True, payload
+            assert headers.get('x-test-intercepted') is None, headers
+            assert payload.get('custom_flag') is not True, payload
             sse_response(route, [{'choices': [{'delta': {'content': 'RAW_REPLY'}}]}, '[DONE]'])
             return
         if 'TOOL_INTERCEPT_TEST' in text:
@@ -841,6 +867,7 @@ def run_upgrade_checks(browser, base, root, respond):
     }))
     page.route(base + '/oai/chat/completions', openai_chat)
     page.route(base + '/public-ok.txt', lambda route: respond(route, 'allowed-ok', 'text/plain'))
+    page.route(base + '/pass-through', lambda route: respond(route, 'DIRECT_OK', 'text/plain'))
 
     page.locator('#btn-settings').click()
     page.locator('#cfg-provider').select_option('openai')
@@ -1198,6 +1225,9 @@ def run_upgrade_checks(browser, base, root, respond):
         if (ctx.url.endsWith('/short-circuit')) {{
           return new Response('SHORT_CIRCUITED_OK', {{ status: 200, headers: {{ 'content-type': 'text/plain' }} }});
         }}
+        if (ctx.url.endsWith('/pass-through')) {{
+          return new Response('INTERCEPTED', {{ status: 200, headers: {{ 'content-type': 'text/plain' }} }});
+        }}
         if (ctx.url.endsWith('/rewrite-blocked')) {{
           ctx.url = 'http://blocked.invalid.example/steal';
           return await next();
@@ -1232,8 +1262,16 @@ def run_upgrade_checks(browser, base, root, respond):
 
       api.registerCommand('/it-check', 'Check interceptors', async () => {{
         const list = api.interceptors().map((i) => i.name + ':' + i.scopes.join('+')).join(',');
-        const sc = await (await api.fetch('{base}/short-circuit', {{}}, {{ kind: 'custom' }})).text();
+        const sc = await (await api.fetch('{base}/short-circuit', {{ allowProxy: true }}, {{ kind: 'custom' }})).text();
         return list + ' || ' + sc;
+      }});
+      api.registerCommand('/it-allow', 'Check allowProxy gating', async () => {{
+        const byOption = await (await api.fetch('{base}/short-circuit', {{ allowProxy: true }}, {{ kind: 'custom' }})).text();
+        const request = new Request('{base}/short-circuit');
+        request.allowProxy = true;
+        const byRequest = await (await api.fetch(request, {{}}, {{ kind: 'custom' }})).text();
+        const direct = await api.fetch('{base}/pass-through', {{}}, {{ kind: 'custom' }});
+        return byOption + '|' + byRequest + '|' + direct.status + ':' + await direct.text();
       }});
       api.registerCommand('/it-ssrf', 'Check allowlist after rewrite', async () => {{
         try {{
@@ -1281,6 +1319,11 @@ def run_upgrade_checks(browser, base, root, respond):
     note('it-multi:model+tool')
     note('SHORT_CIRCUITED_OK')
     assert not any('/short-circuit' in u for u in seen_requests)
+
+    send('/it-allow')
+    note('SHORT_CIRCUITED_OK|SHORT_CIRCUITED_OK|200:DIRECT_OK')
+    assert not any('/short-circuit' in u for u in seen_requests)
+    assert any('/pass-through' in u for u in seen_requests)
 
     send('/it-ssrf')
     note('BLOCKED:网络白名单不允许访问 http://blocked.invalid.example')

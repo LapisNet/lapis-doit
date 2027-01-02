@@ -10,6 +10,83 @@ function rpc(op, ...args) {
     send({ kind: 'rpc', id, op, args });
   });
 }
+function abortError(signal) {
+  return signal?.reason instanceof Error ? signal.reason : new DOMException('The operation was aborted.', 'AbortError');
+}
+async function sandboxFetch(input, init) {
+  const options = init == null ? {} : init;
+  if (typeof options !== 'object') throw new TypeError('fetch init must be an object');
+  const isRequest = typeof Request !== 'undefined' && input instanceof Request;
+  const rawUrl = isRequest ? input.url : (typeof URL !== 'undefined' && input instanceof URL ? input.href : String(input));
+  let url = rawUrl;
+  let request;
+  try {
+    if (isRequest) {
+      request = new Request(input, options);
+      url = request.url;
+    } else {
+      let absolute = true;
+      try { new URL(rawUrl); } catch { absolute = false; }
+      const probeUrl = absolute ? rawUrl : new URL(rawUrl, 'http://sandbox.invalid/').href;
+      request = new Request(probeUrl, options);
+    }
+  } catch (error) {
+    throw error instanceof TypeError ? error : new TypeError(String(error?.message || error));
+  }
+  const signal = request.signal;
+  if (signal?.aborted) throw abortError(signal);
+  let body = null;
+  if (request.method !== 'GET' && request.method !== 'HEAD' && request.body !== null) {
+    body = new Uint8Array(await request.arrayBuffer());
+  }
+  const payload = {
+    url,
+    method: request.method,
+    headers: [...request.headers],
+    body,
+    credentials: request.credentials,
+    redirect: request.redirect,
+  };
+  let value;
+  try {
+    value = await new Promise((resolve, reject) => {
+      let done = false;
+      const onAbort = () => {
+        if (done) return;
+        done = true;
+        reject(abortError(signal));
+      };
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
+      rpc('fetch', payload).then(
+        (result) => {
+          if (done) return;
+          done = true;
+          signal?.removeEventListener('abort', onAbort);
+          resolve(result);
+        },
+        (error) => {
+          if (done) return;
+          done = true;
+          signal?.removeEventListener('abort', onAbort);
+          reject(error);
+        },
+      );
+    });
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error;
+    throw new TypeError(String(error?.message || error || 'Failed to fetch'));
+  }
+  const noBody = value.status === 204 || value.status === 205 || value.status === 304 || value.body == null;
+  const response = new Response(noBody ? null : value.body, {
+    status: value.status,
+    statusText: value.statusText || '',
+    headers: value.headers || [],
+  });
+  for (const [key, val] of [['url', value.url || url], ['redirected', Boolean(value.redirected)], ['type', 'basic']]) {
+    try { Object.defineProperty(response, key, { value: val }); } catch {}
+  }
+  return response;
+}
 async function serializeResponse(response) {
   let body = null;
   if (response.body) {
@@ -70,7 +147,7 @@ self.onmessage = async ({data}) => {
   if (data.kind !== 'run') return;
   const fs = Object.freeze(Object.fromEntries(['readFile', 'writeFile', 'readBytes', 'writeBytes', 'fileSize', 'listFiles', 'deleteFile', 'listDirectory', 'createDirectory', 'deleteDirectory'].map(op => [op, (...args) => rpc(op, ...args)])));
   const env = Object.freeze(data.env);
-  const fetch = (url) => rpc('fetch', String(url));
+  const fetch = sandboxFetch;
   const lines = [];
   let size = 0;
   const log = (...values) => {

@@ -31,6 +31,8 @@
 
 `plugins/base-ui/` 已按职责拆分：`index.js` 只注册视图、皮肤与 Markdown 扩展，`view.js` 创建共享的 `app` 上下文并组合各模块。`assistant.js` 负责助手流式卡片（文本/思考/结果），`transcript.js` 负责用户与工具消息、媒体预览和历史重放，`dialogs.js` 负责共享对话框与提示表单，`composer.js` 负责附件、斜杠命令与提交，`settings.js` / `mcp-settings.js` 负责设置与远程 MCP，`sessions.js` 负责会话侧栏与导入导出，`toolbar.js` 负责顶栏工具组，`context-usage.js` 负责上下文占用；`markdown.js`、`modalities.js`、`utils.js`、`constants.js`、`model-picker.js` 是纯函数或小组件。新增行为放进对应模块，不要堆回入口文件。
 
+`plugins/frontend-preview/index.js` 只负责插件生命周期与模板注册；`server.js` 负责 Service Worker 路由响应与目标解析，`bindings.js` 负责绑定、持久化与自动路由，`panel.js` 协调浮动窗口与停靠面板，`panel-frame.js` 负责 iframe 导航、bridge 与截图，`panel-history.js` 负责历史记录栏，`panel-layout.js` 负责布局、拖拽与菜单定位；`utils.js` 放路由、路径、MIME 与 URL 纯函数，`tools.js` 注册预览工具。新增预览工具放进 `tools.js`，避免扩张入口文件。
+
 ## 开发约定
 
 - 新增可选功能优先写插件。加入索引只会让它可发现；需要默认启用时再加入对应配置的 `plugins`。不要在核心里静态导入可选插件。
@@ -60,7 +62,7 @@ Service Worker 路由可用 `python tests/service_worker_smoke.py` 单独验证�
 
 前端预览自动工作区文件路由（含自动路由的 LLM 提示注入）可用 `python tests/frontend_preview_auto_route_smoke.py` 验证；历史任务栏自适应宽度可用 `python tests/frontend_preview_history_smoke.py` 验证。
 
-JavaScript 沙盒的 JSZip 和 Service Worker 路由可用 `python tests/js_sandbox_features_smoke.py` 验证；工作区读取、列表、搜索与编辑工具可用 `python tests/workspace_tools_smoke.py` 验证。
+JavaScript 沙盒的 JSZip 和 Service Worker 路由可用 `python tests/js_sandbox_features_smoke.py` 验证；工作区读取、列表、搜索与编辑工具可用 `python tests/workspace_tools_smoke.py` 验证。沙盒 Fetch API、工作区代理与模型 API 默认直连/可选代理可用 `python tests/network_proxy_smoke.py` 验证。
 
 用户消息转换器可用 `python tests/user_message_transformers_smoke.py` 验证。
 

@@ -53,7 +53,7 @@ def model_reply(request_body, sequence):
     if trigger == 'BIND IT':
         tool = ('preview_bind', {'route': '__preview/app/', 'directory': 'demo'})
     elif trigger == 'OPEN IT':
-        tool = ('preview_open', {'target': '__preview/app/'})
+        tool = ('preview_open', {'target': '__preview/app/', 'size': 'phone'})
     elif trigger == 'EVAL IT':
         tool = ('preview_eval', {'code': "document.querySelector('#btn').click(); console.log('eval-log'); return document.title;"})
     elif trigger == 'SHOT IT':
@@ -147,25 +147,31 @@ def main():
         expect(page.locator('#transcript')).to_contain_text('BOUND_OK')
         page.wait_for_function('navigator.serviceWorker.controller !== null')
         assert any(tool['function']['name'] == 'preview_bind' for tool in CAPTURED[0]['tools'])
+        open_tool = next(tool['function'] for tool in CAPTURED[0]['tools'] if tool['function']['name'] == 'preview_open')
+        size_schema = open_tool['parameters']['properties']['size']
+        assert size_schema['enum'] == ['default', 'phone', 'tablet', 'laptop', 'desktop'], size_schema
+        for option in ('default 750×550', 'phone 390×844', 'tablet 768×1024', 'laptop 1024×768', 'desktop 1280×800'):
+            assert option in open_tool['description'], open_tool['description']
+            assert option in size_schema['description'], size_schema['description']
         state = page.evaluate("JSON.parse(localStorage.getItem('lapis-doit_preview_v1:default'))")
         assert state['bindings'] == {'__preview/app/': 'demo'}, state
         assert page.locator('[data-fp-toggle]').get_attribute('aria-expanded') == 'false'
 
-        # Open it (docked tab mode), then switch to the floating window.
+        # The built-in tool always opens the floating small window and applies the requested size.
         send('OPEN IT')
         expect(page.locator('#transcript')).to_contain_text('OPENED_OK')
         expect(page.locator('.frontend-preview')).to_be_visible()
-        expect(page.locator('[data-fp-mode]')).to_have_text('小窗')
+        expect(page.locator('[data-fp-mode]')).to_have_text('标签页')
+        preview = page.locator('.frontend-preview')
+        expect(preview).to_have_attribute('data-window-size', 'phone')
         frame = page.frame_locator('.frontend-preview-frame')
         expect(frame.locator('#title')).to_have_text('Hello Preview')
         expect(frame.locator('body')).to_have_attribute('data-ready', 'yes')
+        assert page.locator('.frontend-preview-frame').evaluate(
+            'el => [el.contentWindow.innerWidth, el.contentWindow.innerHeight]') == [390, 844]
         expect(page.locator('[data-fp-address]')).to_have_value('/__preview/app/')
         expect(page.locator('[data-fp-status]')).to_contain_text('Preview Demo')
-        assert page.locator('#transcript').evaluate('el => getComputedStyle(el).display') == 'none'
-        # The built-in tool opens docked; switch to floating to exercise its overlay menu.
-        page.locator('[data-fp-mode]').click()
-        expect(page.locator('[data-fp-mode]')).to_have_text('标签页')
-        preview = page.locator('.frontend-preview')
+        assert page.locator('#transcript').evaluate('el => getComputedStyle(el).display') != 'none'
         menu_button = page.locator('[data-fp-menu-toggle]')
         menu = page.locator('[data-fp-menu-popover]')
         menu_size = page.locator('[data-fp-menu-size]')

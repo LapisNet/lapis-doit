@@ -198,7 +198,7 @@ export async function activate(api) {
       api.on('local-files:updated', () => {
         clearTimeout(syncRefresh);
         syncRefresh = setTimeout(() => {
-          if (!view.hidden && !operating && !list.querySelector('input, details[open]') && !pathInput.matches(':focus')) void refresh();
+          if (!view.hidden && !operating && !list.querySelector('input, .environment-files-menu:hover, .environment-files-menu:focus-within') && !pathInput.matches(':focus')) void refresh();
         }, 350);
       });
       api.cleanup(() => clearTimeout(syncRefresh));
@@ -222,26 +222,20 @@ export async function activate(api) {
         mime.setAttribute('aria-hidden', 'true');
         row.append(mime);
         {
-          const menu = document.createElement('details'); menu.className = 'environment-files-menu';
-          const summary = document.createElement('summary');
-          summary.innerHTML = icon('M5 12h.5M12 12h.5M19 12h.5');
-          summary.setAttribute('aria-label', `${entry.name} 操作`);
-          menu.append(summary);
+          const menu = document.createElement('div'); menu.className = 'environment-files-menu';
+          const trigger = document.createElement('span'); trigger.className = 'environment-files-menu-trigger';
+          trigger.setAttribute('aria-hidden', 'true');
+          trigger.innerHTML = icon('M5 12h.5M12 12h.5M19 12h.5');
+          menu.append(trigger);
           const actions = entry.type === 'special' ? ['compress'] : entry.type === 'directory' ? ['compress', 'rename', 'move', 'copy', 'delete'] : Object.keys(ACTIONS);
           const items = document.createElement('div'); items.className = 'environment-files-menu-items';
           if (actions.length === 8) items.classList.add('environment-files-menu-grid');
-          menu.addEventListener('toggle', () => {
-            if (!menu.open) return;
-            for (const other of list.querySelectorAll('details[open]')) if (other !== menu) other.open = false;
-            items.scrollIntoView({ block: 'nearest' });
-          });
           for (const action of actions) {
             const [label, path] = ACTIONS[action];
             const button = document.createElement('button'); button.type = 'button';
             button.innerHTML = icon(path);
             button.append(label);
             button.onclick = () => {
-              menu.open = false;
               let saveHandle;
               if (action === 'save' && window.showSaveFilePicker) {
                 try { saveHandle = window.showSaveFilePicker({ suggestedName: entry.name }); }
@@ -260,7 +254,8 @@ export async function activate(api) {
       const beginRename = (row, main, entry) => {
         const input = document.createElement('input'); input.className = 'environment-files-rename'; input.value = entry.name;
         input.setAttribute('aria-label', `重命名 ${entry.name}`);
-        main.replaceChildren(input); input.focus(); input.select();
+        main.onclick = null;
+        main.querySelector('span').replaceWith(input); input.focus(); input.select();
         let finished = false;
         const finish = async (save) => {
           if (!input.isConnected || finished) return;

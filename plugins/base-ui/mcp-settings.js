@@ -52,6 +52,16 @@ export function createMcpSettings({ api, root, $, listen }) {
       ? Object.entries(server.headers).map(([name, value]) => `${name}: ${value}`).join('\n')
       : '';
     addField('自定义 Headers（可选，每行一个 Name: value）', headers);
+    const proxyLabel = document.createElement('label');
+    proxyLabel.className = 'checkbox-row';
+    const proxy = document.createElement('input');
+    proxy.type = 'checkbox';
+    proxy.dataset.mcpAllowProxy = '';
+    proxy.checked = server.allowProxy === true;
+    const proxyCaption = document.createElement('span');
+    proxyCaption.textContent = '使用工作区代理（默认关闭）';
+    proxyLabel.append(proxy, proxyCaption);
+    row.append(proxyLabel);
     return row;
   };
   const renderMcpServers = (servers) => {
@@ -78,6 +88,7 @@ export function createMcpSettings({ api, root, $, listen }) {
     name: row.querySelector('[data-mcp-name]').value.trim(),
     url: row.querySelector('[data-mcp-url]').value.trim(),
     headers: parseMcpHeaders(row.querySelector('[data-mcp-headers]').value),
+    ...(row.querySelector('[data-mcp-allow-proxy]')?.checked ? { allowProxy: true } : {}),
   })).filter((server) => server.url);
   const describeMcpResult = (result) => {
     if (!result?.servers?.length) return '未配置 MCP Server';

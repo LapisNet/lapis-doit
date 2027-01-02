@@ -141,7 +141,7 @@ export async function activate(api) {
       entries.sort((a, b) => a.path.localeCompare(b.path));
       return JSON.stringify(entries);
     };
-    tool(shell ? 'bash' : 'run_js', shell ? 'Run a shell command in Alpine.' : 'Run a JavaScript function body in a browser Worker, NOT Node.js. No Node built-ins, npm, or DOM. Top-level await works. Use injected async fs.readFile(path), fs.writeFile(path, text), fs.listFiles(dir?), fs.deleteFile(path) for text files in /workspace. Load reusable workspace JS files with await require("./helper.js") (async, CommonJS module.exports / exports). Also available: env.NAME, console.log and fetch(url) subject to workspace network settings.',
+    tool(shell ? 'bash' : 'run_js', shell ? 'Run a shell command in Alpine.' : 'Run a JavaScript function body in a browser Worker, NOT Node.js. No Node built-ins, npm, or DOM. Top-level await works. Use injected async fs.readFile(path), fs.writeFile(path, text), fs.listFiles(dir?), fs.deleteFile(path) for text files in /workspace. Load reusable workspace JS files with await require("./helper.js") (async, CommonJS module.exports / exports). Also available: env.NAME, console.log and browser-compatible fetch(url, init?) returning a Response, subject to workspace network policy and proxy settings.',
       { [input]: shell ? 'Shell command' : 'Raw JS function body, e.g. console.log(await fs.readFile("README.md")); do not require fs.' }, async (a, ctx) => result(await runtime().run(a[input], ctx)), true);
     tool('read_file', 'Read a workspace text file. Optionally return only a 1-based inclusive line range using start_line and end_line. Output is capped at 16000 characters.', {
       path: 'Path in /workspace',

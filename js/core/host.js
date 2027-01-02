@@ -1,4 +1,5 @@
 import { httpUrl, importPlugin, mirrorUrl, parseConfig, readAsset, sourceUrl } from './sources.js';
+import { proxiedUrl, proxyTemplate, workspaceNetworkPolicy } from './network.js';
 import { fragment, insertTemplate } from './ui.js';
 import { DEFAULT_SETTINGS, readSettings, saveSettings, WorkspaceOPFS } from '../storage.js';
 import { createAgent } from './agent.js';
@@ -15,9 +16,10 @@ export class PluginHost {
     return sourceUrl(source, kind, this.catalog[`${kind}s`], base || this.catalogUrl, this.catalogUrl, this.gitSources);
   }
 
-  async stage(state, preferredSources = []) {
+  async stage(state, preferredSources = [], progress = () => {}) {
     const read = (url, type) => readAsset(url, this.mirror, type);
     const configUrl = this.resolve(state.config, 'config');
+    progress(`正在加载配置 ${state.config}…`);
     const config = parseConfig(await read(configUrl));
     const records = new Map();
     const runtimeOwners = new Map();
@@ -33,6 +35,7 @@ export class PluginHost {
         if (explicit) previous.options = options;
         return;
       }
+      progress(`正在加载插件清单 ${source}…`);
       const manifest = await read(url);
       if (manifest?.apiVersion !== 1 || !/^[a-z][a-z0-9-]*$/.test(manifest?.id ?? '') ||
           typeof manifest.version !== 'string' || typeof manifest.entry !== 'string' ||
@@ -154,6 +157,7 @@ export class PluginHost {
     const createFetch = (pluginId) => async (input, init = {}, meta = {}) => {
       const base = globalThis.location?.href;
       const isRequest = typeof Request !== 'undefined' && input instanceof Request;
+      const allowProxy = init?.allowProxy === true || (isRequest && input.allowProxy === true);
       const rawUrl = isRequest ? input.url : (input instanceof URL ? input.href : String(input));
       const resolvedUrl = httpUrl(rawUrl, base).href;
       const headers = new Headers(isRequest ? input.headers : undefined);
@@ -227,8 +231,13 @@ export class PluginHost {
       const validateUrl = typeof meta.validateUrl === 'function' ? meta.validateUrl : null;
       const terminal = async () => {
         syncJsonToBody();
-        const finalUrl = httpUrl(ctx.url, base).href;
+        let finalUrl = httpUrl(ctx.url, base).href;
         if (validateUrl) await validateUrl(finalUrl);
+        if (allowProxy) {
+          const policy = workspaceNetworkPolicy(settings(), config.workspace);
+          const template = proxyTemplate(policy?.proxy);
+          if (template) finalUrl = proxiedUrl(template, finalUrl);
+        }
         const fetchInit = {
           method: ctx.method,
           headers: ctx.headers,
@@ -239,7 +248,7 @@ export class PluginHost {
         if (ctx.redirect !== undefined) fetchInit.redirect = ctx.redirect;
         return await globalThis.fetch(finalUrl, fetchInit);
       };
-      if (meta.bypassInterceptors === true) return await terminal();
+      if (meta.bypassInterceptors === true || !allowProxy) return await terminal();
       return await runInterceptorChain('http', ctx, terminal, syncJsonToBody);
     };
     const events = new EventTarget();
@@ -338,6 +347,7 @@ export class PluginHost {
     try {
       await store.init();
       for (const { manifest, url, entry, options } of records.values()) {
+        progress(`正在加载插件 ${manifest.id}${manifest.version ? ` v${manifest.version}` : ''}…`);
         const module = await importPlugin(entry, this.mirror);
         if (typeof module.activate !== 'function') throw new Error(`${manifest.id} 未导出 activate(api)`);
         const asset = (path) => httpUrl(path, url).href;
@@ -406,6 +416,7 @@ export class PluginHost {
         throw new Error(`没有注册执行环境：${config.runtime}`);
       }
       config.runtime = selected || runtimeIds[0] || null;
+      progress('正在加载界面…');
       const layout = config.layout || defaultLayout;
       const template = layout.template && httpUrl(layout.template, configUrl).href;
       if (template) place(await read(template, 'text'), template);
@@ -415,6 +426,7 @@ export class PluginHost {
         const url = httpUrl(insert.template, configUrl).href;
         if (!place(await read(url, 'text'), url, insert).length) throw new Error(`找不到模板插入位置：${insert.selector || insert.slot}`);
       }
+      progress('正在初始化界面…');
       for (const mount of mounts) mount();
       const viewId = layout.view;
       if (viewId) {
